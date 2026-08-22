@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Smooth Carathéodory-Loewner counterexamples"
+  description: >-
+    A Lean formalization of Levent Alpöge's explicit smooth counterexamples to the Loewner and
+    Carathéodory conjectures: a smooth function whose trace-free Hessian has an isolated zero of
+    winding number three, and a smooth convex sphere with exactly one umbilic.
+  authors: ["Paul Lezeau"]
+  license: "Apache-2.0"
+  responsible_maintainers: ["Paul Lezeau"]
+
+repository:
+  role: "thin-wrapper"
+  substantive_formalization:
+    id: "https://github.com/google-deepmind/formal-conjectures"
+    revision: "e329be48af2ae7bdd722832ea33e7bb322239e94"
+
+classification:
+  arxiv: ["math.DG", "math.CV"]
+  msc2020: ["52A15", "53A05", "57R25"]
+
+sources:
+  - title: "Announcement of smooth Carathéodory-Loewner counterexamples"
+    authors: ["Levent Alpöge"]
+    id: "https://x.com/__alpoge__/status/2089971359921156203"
+    type: "web discussion"
+    location: "Post dated 19 August 2026 containing the explicit counterexample family"
+    relationship: "formalizes"
+    author_endorsement: "endorsed"
+    role: >-
+      The formalization verifies the announced explicit family. The announcement credits
+      John-Paul Smith and Claude with checking the construction.
+  - title: "Open Problems in Geometry of Curves and Surfaces"
+    authors: ["Mohammad Ghomi"]
+    id: "https://ghomi.math.gatech.edu/Papers/op.pdf"
+    type: "paper"
+    location: "Problems 8.1 and 8.2"
+    relationship: "background"
+    role: "A reference for the classical Carathéodory and Loewner conjectures."
+
+status:
+  scope: >-
+    The repository proves the failure of the smooth versions of both conjectures. It verifies the
+    local trace-free-Hessian index calculation and the global smooth convex-sphere construction,
+    including that the resulting sphere has exactly one umbilic. It does not address analytic
+    versions of the conjectures.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: ["propext", "Quot.sound", "Classical.choice"]
+  main_results:
+    - declaration: "LoewnerConjecture.loewner_conjecture"
+      file: "Solution.lean"
+      sorry_count: 0
+      axioms: ["propext", "Quot.sound", "Classical.choice"]
+      comparator_config: "comparator.json"
+      literature_dependencies: []
+    - declaration: "CaratheodoryConjecture.caratheodory_conjecture"
+      file: "Solution.lean"
+      sorry_count: 0
+      axioms: ["propext", "Quot.sound", "Classical.choice"]
+      comparator_config: "comparator.json"
+      literature_dependencies: []
+
+automation:
+  methods:
+    - method: "agent"
+      models: ["gpt-5"]
+      framework: "OpenAI Codex"
+      tool_setup: >-
+        An agent was used to construct the Formal Conjectures definitions and proofs, and Codex
+        adapted the verified result into this standalone Mathlib-only Comparator repository.
+        This underwent several rounds of review and refinement. 
+      cost:
+        wall_time: "Not tracked"
+        spend_usd: "Subscription-based usage; exact spend was not recorded."
+        hardware: "API-backed model and local Lean builds."
+    - method: "manual"
+      framework: "Lean 4 and Mathlib"
+      tool_setup: >-
+        Paul Lezeau then performed human verification of the mathematical statements, definitions,
+        proofs, trusted axioms, and successful Lean and Comparator checks.
+  spend_usd: "Subscription-based usage; exact spend was not recorded."
+  notes: >-
+    The formalisation was produced using an agent under the direction of the human.
+
+review:
+  status: "author-verified"
+  reviewers: ["Paul Lezeau", "OpenAI Codex (gpt-5)"]
+  notes: >-
+    Paul Lezeau performed human verification after the agent-assisted formalisation. An independent
+    Codex review also checked statement fidelity, proof dependencies, sorries, axioms, and build
+    readiness; the full Comparator, NanoDa, and Landrun workflow runs in CI.
+
+acknowledgements: >-
+  The counterexample was announced by Levent Alpöge, who credited John-Paul Smith and Claude with
+  checking the construction. This wrapper uses Lean, Mathlib, formal-conjectures, Comparator,
+  lean4export, NanoDa, and Landrun.

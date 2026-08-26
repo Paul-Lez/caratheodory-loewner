@@ -63,8 +63,8 @@ noncomputable def sphereNormalRaw
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) : ℝ³ :=
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
-  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F p
   inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) •
     euclideanCross (dF (b 0)) (dF (b 1))
 
@@ -102,7 +102,9 @@ def HasIsolatedZeroIndex (q : ℂ → ℂ) (z : ℂ) (m : ℤ) : Prop :=
         θ (2 * Real.pi) - θ 0 = 2 * Real.pi * m
 
 /-- Loewner's conjecture for functions of class `C^k` near an isolated umbilic. The integer `m`
-is twice the principal-line index, so the bound `m ≤ 2` says that this index is at most one. -/
+is twice the principal-line index, so the bound `m ≤ 2` says that this index is at most one.
+
+See Ghomi, Problem 8.2; Smyth–Xavier, p. 109, gives the equivalent Hessian formulation used here. -/
 def LoewnerConjectureOfClass (k : WithTop ℕ∞) : Prop :=
   ∀ (f : ℂ → ℝ) (z : ℂ) (m : ℤ), ContDiffAt ℝ k f z →
     HasIsolatedZeroIndex (traceFreeHessian f) z m → m ≤ 2
@@ -119,20 +121,20 @@ namespace CaratheodoryConjecture
 /-- A `C^(k + 1)` parametrized convex surface. Its canonical normal is `C^k` by
 `EuclideanHypersurface.contMDiff_sphereNormal`. -/
 def IsConvexSphereOfClass (k : WithTop ℕ∞) (F : sphere (0 : ℝ³) 1 → ℝ³) : Prop :=
-  ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) (k + 1) F ∧
-    Topology.IsEmbedding F ∧ (∀ p, Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) ∧
+  ContMDiff (𝓡 2) (𝓡 3) (k + 1) F ∧
+    Topology.IsEmbedding F ∧ (∀ p, Function.Injective (mvfderiv (𝓡 2) F p)) ∧
     ∃ K : ConvexBody ℝ³, (interior (K : Set ℝ³)).Nonempty ∧ range F = frontier (K : Set ℝ³)
 
-/-- Carathéodory's conjecture for `IsConvexSphereOfClass k` surfaces. -/
+/-- Carathéodory's conjecture for `IsConvexSphereOfClass k` surfaces; see Ghomi, Problem 8.1. -/
 def CaratheodoryConjectureOfClass (k : WithTop ℕ∞) : Prop :=
   ∀ F : sphere (0 : ℝ³) 1 → ℝ³, IsConvexSphereOfClass k F →
     ∃ p₁ p₂, p₁ ≠ p₂ ∧
       EuclideanHypersurface.IsUmbilic (TangentSpace (𝓡 2) p₁) ℝ³
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p₁)
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (EuclideanHypersurface.sphereNormal F) p₁) ∧
+        (mvfderiv (𝓡 2) F p₁)
+        (mvfderiv (𝓡 2) (EuclideanHypersurface.sphereNormal F) p₁) ∧
       EuclideanHypersurface.IsUmbilic (TangentSpace (𝓡 2) p₂) ℝ³
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p₂)
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (EuclideanHypersurface.sphereNormal F) p₂)
+        (mvfderiv (𝓡 2) F p₂)
+        (mvfderiv (𝓡 2) (EuclideanHypersurface.sphereNormal F) p₂)
 
 /-- The smooth Carathéodory conjecture is false: there is a smooth convex sphere with fewer than
 two distinct umbilics. -/

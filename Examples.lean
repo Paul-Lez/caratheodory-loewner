@@ -40,27 +40,27 @@ example {V E : Type*} [TopologicalSpace V] [AddCommGroup V] [Module ℝ V]
   isUmbilic_of_normal_deriv_eq_smul dF dn c h
 
 example (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) (v : TangentSpace (𝓡 2) p) :
-    inner ℝ (sphereNormal F p) (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p v) = 0 :=
+    inner ℝ (sphereNormal F p) (mvfderiv (𝓡 2) F p v) = 0 :=
   inner_sphereNormal_mfderiv F p v
 
 example (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) :
-    sphereNormal F p ≠ 0 ↔ Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p) :=
+    sphereNormal F p ≠ 0 ↔ Function.Injective (mvfderiv (𝓡 2) F p) :=
   sphereNormal_ne_zero_iff F p
 
 example {m : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³)
-    (hF : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) (m + 1) F)
-    (himm : ∀ p, Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
-    ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormal F) :=
+    (hF : ContMDiff (𝓡 2) (𝓡 3) (m + 1) F)
+    (himm : ∀ p, Function.Injective (mvfderiv (𝓡 2) F p)) :
+    ContMDiff (𝓡 2) (𝓡 3) m (sphereNormal F) :=
   contMDiff_sphereNormal F hF himm
 
-example : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) ∞ (sphereNormal Subtype.val) := by
-  apply contMDiff_sphereNormal _ _ mfderiv_coe_sphere_injective
+example : ContMDiff (𝓡 2) (𝓡 3) ∞ (sphereNormal Subtype.val) := by
+  apply contMDiff_sphereNormal _ _ injective_mvfderiv_subtypeVal_sphere
   simpa using (contMDiff_coe_sphere (n := 2) (m := ∞))
 
 example (p : sphere (0 : ℝ³) 1) :
     IsUmbilic (TangentSpace (𝓡 2) p) ℝ³
-      (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) Subtype.val p)
-      (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (sphereNormal Subtype.val) p) := by
+      (mvfderiv (𝓡 2) Subtype.val p)
+      (mvfderiv (𝓡 2) (sphereNormal Subtype.val) p) := by
   apply isUmbilic_of_normal_deriv_eq_smul _ _ 1
   simp only [one_smul]
   apply mfderiv_congr

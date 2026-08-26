@@ -1,5 +1,10 @@
 import Mathlib
 
+-- Lean 4.33 makes several bundled additive and tangent-space instances non-reducible.  The
+-- compatibility mode keeps the pre-4.33 definitional equalities used throughout this development.
+set_option backward.isDefEq.respectTransparency false
+set_option backward.isDefEq.respectTransparency.types false
+
 /-!
 # Proofs of the smooth Loewner and Carathéodory counterexamples
 
@@ -47,8 +52,8 @@ noncomputable def sphereNormalRaw
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) : ℝ³ :=
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
-  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F p
   inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) •
     euclideanCross (dF (b 0)) (dF (b 1))
 
@@ -94,9 +99,9 @@ end LoewnerConjecture
 namespace CaratheodoryConjecture
 
 def IsConvexSphereOfClass (k : WithTop ℕ∞) (F : sphere (0 : ℝ³) 1 → ℝ³) : Prop :=
-  ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) (k + 1) F ∧
+  ContMDiff (𝓡 2) (𝓡 3) (k + 1) F ∧
     Topology.IsEmbedding F ∧
-    (∀ p, Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) ∧
+    (∀ p, Function.Injective (mvfderiv (𝓡 2) F p)) ∧
     ∃ K : ConvexBody ℝ³,
       (interior (K : Set ℝ³)).Nonempty ∧ range F = frontier (K : Set ℝ³)
 
@@ -104,11 +109,11 @@ def CaratheodoryConjectureOfClass (k : WithTop ℕ∞) : Prop :=
   ∀ F : sphere (0 : ℝ³) 1 → ℝ³, IsConvexSphereOfClass k F →
     ∃ p₁ p₂, p₁ ≠ p₂ ∧
       EuclideanHypersurface.IsUmbilic (TangentSpace (𝓡 2) p₁) ℝ³
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p₁)
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (EuclideanHypersurface.sphereNormal F) p₁) ∧
+        (mvfderiv (𝓡 2) F p₁)
+        (mvfderiv (𝓡 2) (EuclideanHypersurface.sphereNormal F) p₁) ∧
       EuclideanHypersurface.IsUmbilic (TangentSpace (𝓡 2) p₂) ℝ³
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p₂)
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (EuclideanHypersurface.sphereNormal F) p₂)
+        (mvfderiv (𝓡 2) F p₂)
+        (mvfderiv (𝓡 2) (EuclideanHypersurface.sphereNormal F) p₂)
 
 end CaratheodoryConjecture
 
@@ -335,23 +340,30 @@ private theorem term_hasDerivAt {a c : ℝ} (ha : 0 < a) (hc : 0 < c) (ν d x : 
         ((-a) * x ^ (-a - 1)) x := Real.hasDerivAt_rpow_const (Or.inl hx.ne')
     have hinner : HasDerivAt (fun y : ℝ ↦ -c * y ^ (-a))
         (c * a * x ^ (-a - 1)) x := by
-      convert (hasDerivAt_const x (-c)).mul hpow' using 1
-      all_goals ring
+      have h := hpow'.const_mul (-c)
+      have hcoef : (-c) * ((-a) * x ^ (-a - 1)) = c * a * x ^ (-a - 1) := by ring
+      rw [hcoef] at h
+      exact h
     have hexp : HasDerivAt (fun y : ℝ ↦ exp (-c * y ^ (-a)))
         (exp (-c * x ^ (-a)) * (c * a * x ^ (-a - 1))) x := hinner.exp
     have heq : term a c ν d =ᶠ[𝓝 x]
-        ((fun _ : ℝ ↦ d) * (fun y ↦ y ^ ν)) * fun y ↦ exp (-c * y ^ (-a)) := by
+        fun y ↦ (d * y ^ ν) * exp (-c * y ^ (-a)) := by
       filter_upwards [lt_mem_nhds hx] with y hy
       simp [term, of_pos a c hy]
-    have hderiv := (((hasDerivAt_const x d).mul hpow).mul hexp).congr_of_eventuallyEq heq
+    have hderiv := ((hpow.const_mul d).mul hexp).congr_of_eventuallyEq heq
     have hrpow : x ^ (ν - a - 1) = x ^ ν * x ^ (-a - 1) := by
       rw [← Real.rpow_add hx]
       congr 1
       ring
-    convert hderiv using 1
-    simp [term, of_pos a c hx]
-    rw [hrpow]
-    ring
+    have hcoef :
+        term a c (ν - 1) (d * ν) x + term a c (ν - a - 1) (d * c * a) x =
+          d * (ν * x ^ (ν - 1)) * exp (-c * x ^ (-a)) +
+            d * x ^ ν * (exp (-c * x ^ (-a)) * (c * a * x ^ (-a - 1))) := by
+      simp only [term, of_pos a c hx]
+      rw [hrpow]
+      ring
+    rw [hcoef]
+    exact hderiv
 
 /-- A finite sum of generalized Laurent monomials times `flatRpowExp`. -/
 private def sum (a c : ℝ) (p : Multiset (ℝ × ℝ)) (x : ℝ) : ℝ :=
@@ -362,16 +374,18 @@ private theorem sum_hasDerivAt {a c : ℝ} (ha : 0 < a) (hc : 0 < c)
       ∀ x, HasDerivAt (sum a c p) (sum a c q x) x := by
   induction p using Multiset.induction_on with
   | empty =>
-      exact ⟨0, fun x ↦ by simpa [sum] using hasDerivAt_const x 0⟩
+      refine ⟨0, fun x ↦ ?_⟩
+      change HasDerivAt (fun _ : ℝ ↦ 0) 0 x
+      exact hasDerivAt_const x 0
   | @cons head tail ih =>
       rcases ih with ⟨q, hq⟩
       refine ⟨(head.1 - 1, head.2 * head.1) ::ₘ
         (head.1 - a - 1, head.2 * c * a) ::ₘ q, fun x ↦ ?_⟩
       have h := (term_hasDerivAt ha hc head.1 head.2 x).add (hq x)
-      convert h using 1
-      · ext y
-        simp [sum]
-      · simp [sum, add_assoc]
+      rw [show sum a c (head ::ₘ tail) = term a c head.1 head.2 + sum a c tail by
+        funext y
+        simp [sum]]
+      simpa [sum, add_assoc] using h
 
 private theorem sum_contDiff {a c : ℝ} (ha : 0 < a) (hc : 0 < c)
     (p : Multiset (ℝ × ℝ)) {n : ℕ∞} : ContDiff ℝ n (sum a c p) := by
@@ -384,9 +398,9 @@ private theorem sum_contDiff {a c : ℝ} (ha : 0 < a) (hc : 0 < c)
       obtain ⟨q, hq⟩ := sum_hasDerivAt ha hc p
       rw [show ((m + 1 : ℕ) : WithTop ℕ∞) = m + 1 from rfl]
       refine contDiff_succ_iff_deriv.2 ⟨fun x ↦ (hq x).differentiableAt, by simp, ?_⟩
-      convert ih q using 2
-      funext x
-      exact (hq x).deriv
+      have hderiv : deriv (sum a c p) = sum a c q := funext fun x ↦ (hq x).deriv
+      rw [hderiv]
+      exact ih q
 
 private theorem sum_iteratedDeriv_zero {a c : ℝ} (ha : 0 < a) (hc : 0 < c)
     (p : Multiset (ℝ × ℝ)) (n : ℕ) : iteratedDeriv n (sum a c p) 0 = 0 := by
@@ -622,42 +636,43 @@ namespace EuclideanHypersurface
 standard model basis. -/
 theorem sphereTangentBasis_apply (p : sphere (0 : ℝ³) 1) (i : Fin 2) :
     sphereTangentBasis p i = PiLp.basisFun 2 ℝ (Fin 2) i := by
-  change
-    (trivializationAt (EuclideanSpace ℝ (Fin 2)) (TangentSpace (𝓡 2)) p).symmL ℝ p
-        (PiLp.basisFun 2 ℝ (Fin 2) i) = _
-  rw [(tangentBundleCore (𝓡 2) _).trivializationAt_symmL
+  simp only [sphereTangentBasis, Bundle.Trivialization.basisAt, Module.Basis.map_apply,
+    Bundle.Trivialization.linearEquivAt_symm_apply]
+  rw [← Bundle.Trivialization.symmL_apply (R := ℝ)
+    (trivializationAt (EuclideanSpace ℝ (Fin 2)) (TangentSpace (𝓡 2)) p)
     (FiberBundle.mem_baseSet_trivializationAt' p)]
-  exact (tangentBundleCore (𝓡 2) _).coordChange_self _ p
-    ((tangentBundleCore (𝓡 2) _).mem_baseSet_at p) _
+  rw [TangentBundle.symmL_trivializationAt_eq_core (mem_chart_source _ p)]
+  simpa using! (tangentBundleCore (𝓡 2) _).coordChange_self
+    (achart _ p) p (mem_chart_source _ p) (PiLp.basisFun 2 ℝ (Fin 2) i)
 
 private theorem mfderiv_inclusion_sphereTangentBasis_apply
     (p : sphere (0 : ℝ³) 1) (i : Fin 2) :
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p :
+    (mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p :
       TangentSpace (𝓡 2) p →L[ℝ] ℝ³)
         (sphereTangentBasis p i) =
       let U := (OrthonormalBasis.fromOrthogonalSpanSingleton (𝕜 := ℝ) 2
         (ne_zero_of_mem_unit_sphere (-p))).repr
       ((U.symm (PiLp.basisFun 2 ℝ (Fin 2) i) :
-        (ℝ ∙ (-(p : ℝ³)))ᗮ) : ℝ³) := by
-  rw [((contMDiff_coe_sphere p).mdifferentiableAt one_ne_zero).mfderiv]
+        (ℝ ∙ (↑(-p) : ℝ³))ᗮ) : ℝ³) := by
+  rw [((contMDiff_coe_sphere p).mdifferentiableAt one_ne_zero).mvfderiv]
   simp only [chartAt, fderivWithin_univ, mfld_simps]
   rw [sphereTangentBasis_apply]
   let U := (OrthonormalBasis.fromOrthogonalSpanSingleton (𝕜 := ℝ) 2
     (ne_zero_of_mem_unit_sphere (-p))).repr
   change
     (fderiv ℝ ((stereoInvFunAux (-p : ℝ³) ∘
-      (Subtype.val : (ℝ ∙ (-(p : ℝ³)))ᗮ → ℝ³)) ∘ U.symm)
+      (Subtype.val : (ℝ ∙ (↑(-p) : ℝ³))ᗮ → ℝ³)) ∘ U.symm)
         (stereographic' 2 (-p) p)) (PiLp.basisFun 2 ℝ (Fin 2) i) =
-      ((U.symm (PiLp.basisFun 2 ℝ (Fin 2) i) : (ℝ ∙ (-(p : ℝ³)))ᗮ) : ℝ³)
+      ((U.symm (PiLp.basisFun 2 ℝ (Fin 2) i) : (ℝ ∙ (↑(-p) : ℝ³))ᗮ) : ℝ³)
   have hp0 : stereographic' 2 (-p) p = 0 := by
-    dsimp [stereographic']
-    simpa [EmbeddingLike.map_eq_zero_iff] using stereographic_neg_apply p
+    change U (stereographic (norm_eq_of_mem_sphere (-p)) p) = 0
+    rw [stereographic_neg_apply, map_zero]
   rw [hp0]
   have h :
       HasFDerivAt (stereoInvFunAux (-p : ℝ³) ∘
-        (Subtype.val : (ℝ ∙ (-(p : ℝ³)))ᗮ → ℝ³))
-        (ℝ ∙ (-(p : ℝ³)))ᗮ.subtypeL (U.symm 0) := by
-    convert hasFDerivAt_stereoInvFunAux_comp_coe (-p : ℝ³)
+        (Subtype.val : (ℝ ∙ (↑(-p) : ℝ³))ᗮ → ℝ³))
+        (ℝ ∙ (↑(-p) : ℝ³))ᗮ.subtypeL (U.symm 0) := by
+    convert! hasFDerivAt_stereoInvFunAux_comp_coe (-p : ℝ³)
     simp
   rw [(h.comp 0 U.symm.toContinuousLinearEquiv.hasFDerivAt).fderiv]
   rfl
@@ -668,9 +683,9 @@ inclusion. -/
 theorem inner_mfderiv_inclusion_sphereTangentBasis
     (p : sphere (0 : ℝ³) 1) (i j : Fin 2) :
     inner ℝ
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³)
+      (show ℝ³ from mvfderiv (𝓡 2)
         (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p (sphereTangentBasis p i))
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³)
+      (show ℝ³ from mvfderiv (𝓡 2)
         (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p (sphereTangentBasis p j)) =
       if i = j then 1 else 0 := by
   rw [mfderiv_inclusion_sphereTangentBasis_apply p i,
@@ -678,8 +693,10 @@ theorem inner_mfderiv_inclusion_sphereTangentBasis
   let U := (OrthonormalBasis.fromOrthogonalSpanSingleton (𝕜 := ℝ) 2
     (ne_zero_of_mem_unit_sphere (-p))).repr
   change inner ℝ
-    ((ℝ ∙ (-(p : ℝ³)))ᗮ.subtypeₗᵢ (U.symm (PiLp.basisFun 2 ℝ (Fin 2) i)))
-    ((ℝ ∙ (-(p : ℝ³)))ᗮ.subtypeₗᵢ (U.symm (PiLp.basisFun 2 ℝ (Fin 2) j))) = _
+    ((ℝ ∙ ((-p : sphere (0 : ℝ³) 1) : ℝ³))ᗮ.subtypeₗᵢ
+      (U.symm (PiLp.basisFun 2 ℝ (Fin 2) i)))
+    ((ℝ ∙ ((-p : sphere (0 : ℝ³) 1) : ℝ³))ᗮ.subtypeₗᵢ
+      (U.symm (PiLp.basisFun 2 ℝ (Fin 2) j))) = _
   rw [LinearIsometry.inner_map_map, U.symm.inner_map_map]
   exact orthonormal_iff_ite.mp (EuclideanSpace.basisFun (Fin 2) ℝ).orthonormal i j
 
@@ -687,33 +704,33 @@ theorem inner_mfderiv_inclusion_sphereTangentBasis
 family. -/
 theorem orthonormal_mfderiv_inclusion_sphereTangentBasis (p : sphere (0 : ℝ³) 1) :
     Orthonormal ℝ fun i : Fin 2 ↦
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³)
+      (show ℝ³ from mvfderiv (𝓡 2)
         (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p (sphereTangentBasis p i)) :=
   orthonormal_iff_ite.mpr (inner_mfderiv_inclusion_sphereTangentBasis p)
 
 private theorem sphere_inclusion_cross_eq_smul (p : sphere (0 : ℝ³) 1) :
     let b := sphereTangentBasis p
     let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-      mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+      mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
     euclideanCross (dι (b 0)) (dι (b 1)) =
       inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) • (p : ℝ³) := by
   dsimp only
   refine euclideanCross_eq_inner_smul_of_orthogonal _ _ _
     (norm_eq_of_mem_sphere p) ?_ ?_
   · exact Submodule.mem_orthogonal_singleton_iff_inner_right.mp <|
-      range_mfderiv_coe_sphere (n := 2) p ▸ ⟨sphereTangentBasis p 0, rfl⟩
+      range_mvfderiv_subtypeVal (n := 2) p ▸ ⟨sphereTangentBasis p 0, rfl⟩
   · exact Submodule.mem_orthogonal_singleton_iff_inner_right.mp <|
-      range_mfderiv_coe_sphere (n := 2) p ▸ ⟨sphereTangentBasis p 1, rfl⟩
+      range_mvfderiv_subtypeVal (n := 2) p ▸ ⟨sphereTangentBasis p 1, rfl⟩
 
 private theorem sphere_inclusion_orientation_factor_sq (p : sphere (0 : ℝ³) 1) :
     let b := sphereTangentBasis p
     let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-      mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+      mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
     inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) ^ 2 = 1 := by
   dsimp only
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
   have hON : Orthonormal ℝ fun i : Fin 2 ↦ dι (b i) :=
     orthonormal_mfderiv_inclusion_sphereTangentBasis p
   let c := euclideanCross (dι (b 0)) (dι (b 1))
@@ -734,7 +751,7 @@ theorem sphereNormalRaw_inclusion (p : sphere (0 : ℝ³) 1) :
     sphereNormalRaw (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p = (p : ℝ³) := by
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
   let c := euclideanCross (dι (b 0)) (dι (b 1))
   let s := inner ℝ c (p : ℝ³)
   change s • c = (p : ℝ³)
@@ -748,11 +765,11 @@ theorem inner_sphereNormalRaw_mfderiv
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
     (v : TangentSpace (𝓡 2) p) :
     inner ℝ (sphereNormalRaw F p)
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p v) = 0 := by
+      (show ℝ³ from mvfderiv (𝓡 2) F p v) = 0 := by
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
-  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F p
   change inner ℝ
     (inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) •
       euclideanCross (dF (b 0)) (dF (b 1))) (dF v) = 0
@@ -765,17 +782,17 @@ theorem inner_sphereNormal_mfderiv
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
     (v : TangentSpace (𝓡 2) p) :
     inner ℝ (sphereNormal F p)
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p v) = 0 := by
+      (show ℝ³ from mvfderiv (𝓡 2) F p v) = 0 := by
   rw [sphereNormal, NormedSpace.normalize, real_inner_smul_left,
     inner_sphereNormalRaw_mfderiv, mul_zero]
 
 private theorem sphereNormalRaw_ne_zero_iff
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) :
-    sphereNormalRaw F p ≠ 0 ↔ Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p) := by
+    sphereNormalRaw F p ≠ 0 ↔ Function.Injective (mvfderiv (𝓡 2) F p) := by
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
-  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F p
   have hfactor : inner ℝ (euclideanCross (dι (b 0)) (dι (b 1))) (p : ℝ³) ≠ 0 := by
     intro h
     simpa [b, dι, h] using sphere_inclusion_orientation_factor_sq p
@@ -793,14 +810,14 @@ private theorem sphereNormalRaw_ne_zero_iff
 injective. -/
 theorem sphereNormal_ne_zero_iff
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) :
-    sphereNormal F p ≠ 0 ↔ Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p) := by
+    sphereNormal F p ≠ 0 ↔ Function.Injective (mvfderiv (𝓡 2) F p) := by
   simpa [sphereNormal, NormedSpace.normalize_eq_zero_iff] using
     sphereNormalRaw_ne_zero_iff F p
 
 /-- At an immersion point, the canonical normal has unit length. -/
 theorem norm_sphereNormal_of_injective
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
-    (hF : Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
+    (hF : Function.Injective (mvfderiv (𝓡 2) F p)) :
     ‖sphereNormal F p‖ = 1 := by
   simpa [sphereNormal] using
     NormedSpace.norm_normalize ((sphereNormalRaw_ne_zero_iff F p).mpr hF)
@@ -818,18 +835,18 @@ sphere inclusion has the outward radial canonical normal. -/
 theorem sphereNormal_eq_radial_of_coercive
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) (c : ℝ) (hc : 0 < c)
     (hnormal : ∀ v, inner ℝ (p : ℝ³)
-      (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p v) = 0)
+      (show ℝ³ from mvfderiv (𝓡 2) F p v) = 0)
     (hcoercive : ∀ v,
-      c * ‖(show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³)
+      c * ‖(show ℝ³ from mvfderiv (𝓡 2)
         (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p v)‖ ^ 2 ≤
-        inner ℝ (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p v)
-          (show ℝ³ from mfderiv (𝓡 2) 𝓘(ℝ, ℝ³)
+        inner ℝ (show ℝ³ from mvfderiv (𝓡 2) F p v)
+          (show ℝ³ from mvfderiv (𝓡 2)
             (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p v)) :
     sphereNormal F p = (p : ℝ³) := by
   let b := sphereTangentBasis p
   let dι : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
-  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+    mvfderiv (𝓡 2) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
+  let dF : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F p
   let u := dι (b 0)
   let v := dι (b 1)
   let x := dF (b 0)
@@ -852,7 +869,7 @@ theorem sphereNormal_eq_radial_of_coercive
     simp [t] at htCoord
     linarith
   have hdιt : dι t ≠ 0 :=
-    (map_ne_zero_iff dι (mfderiv_coe_sphere_injective p)).mpr ht
+    (map_ne_zero_iff dι (injective_mvfderiv_subtypeVal_sphere p)).mpr ht
   have hquadpos : 0 < inner ℝ (dF t) (dι t) :=
     (mul_pos hc (sq_pos_of_pos (norm_pos_iff.mpr hdιt))).trans_le (hcoercive t)
   simp only [t, map_sub, map_smul] at hquadpos
@@ -921,17 +938,17 @@ private theorem euclideanCross_comp_basis
 
 private theorem contMDiffAt_normalize
     {m : WithTop ℕ∞} {f : sphere (0 : ℝ³) 1 → ℝ³} {p : sphere (0 : ℝ³) 1}
-    (hf : ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m f p) (h0 : f p ≠ 0) :
-    ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m (fun q ↦ NormedSpace.normalize (f q)) p := by
-  change ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m (fun q ↦ ‖f q‖⁻¹ • f q) p
+    (hf : ContMDiffAt (𝓡 2) (𝓡 3) m f p) (h0 : f p ≠ 0) :
+    ContMDiffAt (𝓡 2) (𝓡 3) m (fun q ↦ NormedSpace.normalize (f q)) p := by
+  change ContMDiffAt (𝓡 2) (𝓡 3) m (fun q ↦ ‖f q‖⁻¹ • f q) p
   exact (((contDiffAt_norm ℝ h0).inv (norm_ne_zero_iff.mpr h0)).comp_contMDiffAt hf).smul hf
 
 private theorem inTangentCoordinates_sphere_eq_comp
     (G : sphere (0 : ℝ³) 1 → ℝ³) (p q : sphere (0 : ℝ³) 1)
     (hq : q ∈ (extChartAt (𝓡 2) p).source) :
-    inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id G
-        (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) G) p q =
-      mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) G q ∘L
+    inTangentCoordinates (𝓡 2) (𝓡 3) id G
+        (mfderiv (𝓡 2) (𝓡 3) G) p q =
+      mfderiv (𝓡 2) (𝓡 3) G q ∘L
         (tangentCoordChange (𝓡 2) p q q :
           EuclideanSpace ℝ (Fin 2) →L[ℝ] EuclideanSpace ℝ (Fin 2)) := by
   rw [inTangentCoordinates_eq _ _ _ (by simpa [extChartAt_source] using hq) (by simp),
@@ -956,26 +973,26 @@ private noncomputable def sphereNormalRawInCoordinates
   let b := PiLp.basisFun 2 ℝ (Fin 2)
   let e0 := b 0
   let e1 := b 1
-  let dι := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id
+  let dι := inTangentCoordinates (𝓡 2) (𝓡 3) id
     (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))) p
-  let dF := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id F
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F) p
+    (mfderiv (𝓡 2) (𝓡 3) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))) p
+  let dF := inTangentCoordinates (𝓡 2) (𝓡 3) id F
+    (mfderiv (𝓡 2) (𝓡 3) F) p
   fun q ↦ inner ℝ (euclideanCross (dι q e0) (dι q e1)) (q : ℝ³) •
     euclideanCross (dF q e0) (dF q e1)
 
 private theorem contMDiffAt_sphereNormalRawInCoordinates
     {m n : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
-    (hF : ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) n F p) (hmn : m + 1 ≤ n) :
-    ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormalRawInCoordinates F p) p := by
+    (hF : ContMDiffAt (𝓡 2) (𝓡 3) n F p) (hmn : m + 1 ≤ n) :
+    ContMDiffAt (𝓡 2) (𝓡 3) m (sphereNormalRawInCoordinates F p) p := by
   let b := PiLp.basisFun 2 ℝ (Fin 2)
   let e0 := b 0
   let e1 := b 1
-  let dι := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id
+  let dι := inTangentCoordinates (𝓡 2) (𝓡 3) id
     (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))) p
-  let dF := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id F
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F) p
+    (mfderiv (𝓡 2) (𝓡 3) (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³))) p
+  let dF := inTangentCoordinates (𝓡 2) (𝓡 3) id F
+    (mfderiv (𝓡 2) (𝓡 3) F) p
   have hdι : ContMDiffAt (𝓡 2) 𝓘(ℝ, EuclideanSpace ℝ (Fin 2) →L[ℝ] ℝ³) m dι p :=
     (contMDiff_coe_sphere (n := 2) (m := ⊤) p).mfderiv_const le_top
   have hdF : ContMDiffAt (𝓡 2) 𝓘(ℝ, EuclideanSpace ℝ (Fin 2) →L[ℝ] ℝ³) m dF p :=
@@ -986,9 +1003,12 @@ private theorem contMDiffAt_sphereNormalRawInCoordinates
   have hdF1 := hdF.clm_apply (contMDiffAt_const (c := e1))
   have hcι := (euclideanCross.contMDiffAt.comp p hdι0).clm_apply hdι1
   have hcF := (euclideanCross.contMDiffAt.comp p hdF0).clm_apply hdF1
-  simpa [sphereNormalRawInCoordinates, b, e0, e1, dι, dF] using
-    (contDiff_inner.comp_contMDiffAt
-      (hcι.prodMk_space (contMDiff_coe_sphere p))).smul hcF
+  have hinner : ContDiff ℝ m (fun x : ℝ³ × ℝ³ ↦ inner ℝ x.1 x.2) := contDiff_inner
+  have hraw := (hinner.comp_contMDiffAt
+    (hcι.prodMk_space (contMDiff_coe_sphere p))).smul hcF
+  apply hraw.congr_of_eventuallyEq
+  filter_upwards with q
+  simp [sphereNormalRawInCoordinates, b, e0, e1, dι, dF, Function.comp_def]
 
 private theorem sphereNormalRawInCoordinates_eq_smul
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p q : sphere (0 : ℝ³) 1)
@@ -1000,13 +1020,13 @@ private theorem sphereNormalRawInCoordinates_eq_smul
   let b := PiLp.basisFun 2 ℝ (Fin 2)
   let A := tangentCoordChange (𝓡 2) p q q
   let dι : TangentSpace (𝓡 2) q →L[ℝ] ℝ³ :=
-    mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun r : sphere (0 : ℝ³) 1 ↦ (r : ℝ³)) q
-  let dF : TangentSpace (𝓡 2) q →L[ℝ] ℝ³ := mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F q
-  let dιc := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id
+    mvfderiv (𝓡 2) (fun r : sphere (0 : ℝ³) 1 ↦ (r : ℝ³)) q
+  let dF : TangentSpace (𝓡 2) q →L[ℝ] ℝ³ := mvfderiv (𝓡 2) F q
+  let dιc := inTangentCoordinates (𝓡 2) (𝓡 3) id
     (fun r : sphere (0 : ℝ³) 1 ↦ (r : ℝ³))
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) (fun r : sphere (0 : ℝ³) 1 ↦ (r : ℝ³))) p q
-  let dFc := inTangentCoordinates (𝓡 2) 𝓘(ℝ, ℝ³) id F
-    (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F) p q
+    (mfderiv (𝓡 2) (𝓡 3) (fun r : sphere (0 : ℝ³) 1 ↦ (r : ℝ³))) p q
+  let dFc := inTangentCoordinates (𝓡 2) (𝓡 3) id F
+    (mfderiv (𝓡 2) (𝓡 3) F) p q
   rw [sphereNormalRaw]
   rw [sphereTangentBasis_apply q 0, sphereTangentBasis_apply q 1]
   change inner ℝ (euclideanCross (dιc (b 0)) (dιc (b 1))) (q : ℝ³) •
@@ -1039,9 +1059,9 @@ private theorem det_tangentCoordChange_ne_zero
 `m + 1 ≤ n`. -/
 theorem contMDiffAt_sphereNormal_of_le
     {m n : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
-    (hF : ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) n F p) (hmn : m + 1 ≤ n)
-    (himm : Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
-    ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormal F) p := by
+    (hF : ContMDiffAt (𝓡 2) (𝓡 3) n F p) (hmn : m + 1 ≤ n)
+    (himm : Function.Injective (mvfderiv (𝓡 2) F p)) :
+    ContMDiffAt (𝓡 2) (𝓡 3) m (sphereNormal F) p := by
   have hp : p ∈ (extChartAt (𝓡 2) p).source := mem_extChartAt_source p
   have hlocal : sphereNormalRawInCoordinates F p p ≠ 0 := by
     rw [sphereNormalRawInCoordinates_eq_smul F p p hp]
@@ -1058,26 +1078,26 @@ theorem contMDiffAt_sphereNormal_of_le
 /-- At an immersion point, a locally `C^(m + 1)` map has a locally `C^m` canonical unit normal. -/
 theorem contMDiffAt_sphereNormal
     {m : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1)
-    (hF : ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) (m + 1) F p)
-    (himm : Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
-    ContMDiffAt (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormal F) p :=
+    (hF : ContMDiffAt (𝓡 2) (𝓡 3) (m + 1) F p)
+    (himm : Function.Injective (mvfderiv (𝓡 2) F p)) :
+    ContMDiffAt (𝓡 2) (𝓡 3) m (sphereNormal F) p :=
   contMDiffAt_sphereNormal_of_le F p hF le_rfl himm
 
 /-- A `C^n` immersion of the unit two-sphere has a `C^m` canonical unit normal when
 `m + 1 ≤ n`. -/
 theorem contMDiff_sphereNormal_of_le
     {m n : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³)
-    (hF : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) n F) (hmn : m + 1 ≤ n)
-    (himm : ∀ p, Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
-    ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormal F) :=
+    (hF : ContMDiff (𝓡 2) (𝓡 3) n F) (hmn : m + 1 ≤ n)
+    (himm : ∀ p, Function.Injective (mvfderiv (𝓡 2) F p)) :
+    ContMDiff (𝓡 2) (𝓡 3) m (sphereNormal F) :=
   fun p ↦ contMDiffAt_sphereNormal_of_le F p (hF p) hmn (himm p)
 
 /-- A `C^(m + 1)` immersion of the unit two-sphere has a `C^m` canonical unit normal. -/
 theorem contMDiff_sphereNormal
     {m : WithTop ℕ∞} (F : sphere (0 : ℝ³) 1 → ℝ³)
-    (hF : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) (m + 1) F)
-    (himm : ∀ p, Function.Injective (mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p)) :
-    ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) m (sphereNormal F) :=
+    (hF : ContMDiff (𝓡 2) (𝓡 3) (m + 1) F)
+    (himm : ∀ p, Function.Injective (mvfderiv (𝓡 2) F p)) :
+    ContMDiff (𝓡 2) (𝓡 3) m (sphereNormal F) :=
   contMDiff_sphereNormal_of_le F hF le_rfl himm
 
 end EuclideanHypersurface
@@ -1150,14 +1170,13 @@ theorem inner_homogeneousGradient [CompleteSpace E] (H : E → ℝ) (p : sphere 
     (hH : DifferentiableAt ℝ H (p : E))
     (hhom : ∀ (t : ℝ), 0 < t → H (t • (p : E)) = t * H p) :
     inner ℝ (homogeneousGradient H p) (p : E) = H p := by
-  rw [homogeneousGradient, inner_gradient_left hH]
+  rw [homogeneousGradient, inner_gradient_left]
   have hline : HasDerivAt (fun t : ℝ ↦ H ((p : E) + t • (p : E)))
       (fderiv ℝ H (p : E) (p : E)) 0 := by
     have harg : HasDerivAt (fun t : ℝ ↦ (p : E) + t • (p : E)) (p : E) 0 :=
       by
-        simpa only [Pi.add_apply, id_eq, zero_add, one_smul] using
-          (hasDerivAt_const (x := (0 : ℝ)) (p : E)).add
-            ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const (p : E))
+        simpa only [id_eq, zero_add, one_smul] using
+          ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const (p : E)).const_add (p : E)
     simpa [Function.comp_def] using
       hH.hasFDerivAt.comp_hasDerivAt_of_eq (x := (0 : ℝ)) harg (by simp)
   have heq : (fun t : ℝ ↦ H ((p : E) + t • (p : E))) =ᶠ[𝓝 0]
@@ -1168,8 +1187,8 @@ theorem inner_homogeneousGradient [CompleteSpace E] (H : E → ℝ) (p : sphere 
       H ((p : E) + t • (p : E)) = H ((1 + t) • (p : E)) := by rw [add_smul, one_smul]
       _ = (1 + t) * H p := hhom (1 + t) (by linarith [(abs_lt.mp ht).1])
   have hright : HasDerivAt (fun t : ℝ ↦ (1 + t) * H p) (H p) 0 := by
-    convert (hasDerivAt_id (𝕜 := ℝ) 0).const_add 1 |>.mul_const (H p) using 1
-    all_goals ring
+    simpa only [id_eq, one_mul] using
+      ((hasDerivAt_id (𝕜 := ℝ) 0).const_add 1).mul_const (H p)
   exact (hline.congr_of_eventuallyEq heq.symm).unique hright
 
 /-- A differentiable positively homogeneous majorant has a unique contact point: its gradient.
@@ -1190,13 +1209,14 @@ theorem eq_homogeneousGradient_of_global_support [CompleteSpace E] (H : E → �
     have hzero := (hmin.isLocalMin Filter.univ_mem).fderiv_eq_zero
     have hinner_deriv :
         fderiv ℝ (fun y : E ↦ inner ℝ x y) (p : E) = innerSL ℝ x := by
-      simpa only [innerSL_apply_apply] using (innerSL ℝ x).hasFDerivAt.fderiv
+      rw [show (fun y : E ↦ inner ℝ x y) = (innerSL ℝ x : E → ℝ) by funext y; rfl]
+      exact (innerSL ℝ x).hasFDerivAt.fderiv
     rw [show G = fun y : E ↦ H y - inner ℝ x y by rfl,
       fderiv_fun_sub hH hlinear, hinner_deriv] at hzero
     exact sub_eq_zero.mp hzero
   apply ext_inner_right ℝ
   intro y
-  rw [homogeneousGradient, inner_gradient_left hH, hderiv, innerSL_apply_apply]
+  rw [homogeneousGradient, inner_gradient_left, hderiv, innerSL_apply_apply]
 
 /-- The gradient of a differentiable convex function that is positively homogeneous of degree
 one lies below that function in every direction. -/
@@ -1219,11 +1239,11 @@ theorem inner_homogeneousGradient_le [CompleteSpace E] (H : E → ℝ)
     zero_lt_one hline_deriv
   have heuler : fderiv ℝ H (p : E) (p : E) = H p := by
     rw [← inner_homogeneousGradient H p hH hhom, homogeneousGradient,
-      inner_gradient_left hH]
+      inner_gradient_left]
   have hslope' : fderiv ℝ H (p : E) (y - (p : E)) ≤ H y - H p := by
     simpa [slope, Function.comp_apply, he0, he1] using hslope
   rw [map_sub, heuler] at hslope'
-  rw [homogeneousGradient, inner_gradient_left hH]
+  rw [homogeneousGradient, inner_gradient_left]
   linarith
 
 /-- Stereographic charts based at antipodal unit vectors are related by radial inversion. -/
@@ -1606,9 +1626,11 @@ noncomputable section
 theorem counterexampleSeed_contDiff : ContDiff ℝ ∞ counterexampleSeed := by
   unfold counterexampleSeed
   have hre : ContDiff ℝ ∞ (fun z : ℂ ↦ z.re) := by
-    simpa [Complex.reCLM_apply] using Complex.reCLM.contDiff
+    rw [show (fun z : ℂ ↦ z.re) = (Complex.reCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.reCLM.contDiff
   have him : ContDiff ℝ ∞ (fun z : ℂ ↦ z.im) := by
-    simpa [Complex.imCLM_apply] using Complex.imCLM.contDiff
+    rw [show (fun z : ℂ ↦ z.im) = (Complex.imCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.imCLM.contDiff
   fun_prop
 
 @[fun_prop]
@@ -1627,9 +1649,11 @@ private theorem counterexampleSeed_hasTemperateGrowth :
     Function.HasTemperateGrowth counterexampleSeed := by
   unfold counterexampleSeed
   have hre : Function.HasTemperateGrowth (fun z : ℂ ↦ z.re) := by
-    simpa [Complex.reCLM_apply] using Complex.reCLM.hasTemperateGrowth
+    rw [show (fun z : ℂ ↦ z.re) = (Complex.reCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.reCLM.hasTemperateGrowth
   have him : Function.HasTemperateGrowth (fun z : ℂ ↦ z.im) := by
-    simpa [Complex.imCLM_apply] using Complex.imCLM.hasTemperateGrowth
+    rw [show (fun z : ℂ ↦ z.im) = (Complex.imCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.imCLM.hasTemperateGrowth
   simp only [div_eq_mul_inv]
   fun_prop
 
@@ -1650,7 +1674,7 @@ private theorem iteratedDeriv_cpow_const (c : ℂ) (n : ℕ) {z : ℂ}
       rw [hderiv.iteratedDeriv_eq n]
       have hsmooth : ContDiffAt ℂ n (fun w : ℂ ↦ w ^ (c - 1)) z :=
         (analyticAt_id.cpow analyticAt_const hz).contDiffAt.of_le (mod_cast le_top)
-      rw [iteratedDeriv_const_mul hsmooth c, ih (c - 1)]
+      rw [iteratedDeriv_const_mul c hsmooth, ih (c - 1)]
       have hexp : c - 1 - (n : ℂ) = c - ((n + 1 : ℕ) : ℂ) := by
         norm_num [Nat.cast_add]
         ring
@@ -1795,7 +1819,7 @@ private theorem branchOscillatory_iteratedFDeriv_polynomial_bound (k n : ℕ) (a
     rw [iteratedFDerivWithin_univ]
     refine (hseed i hi _).trans ?_
     gcongr
-    simpa only [norm_iteratedFDeriv_zero] using hphase 0 (zero_le n)
+    simpa only [norm_iteratedFDeriv_zero] using hphase 0 (Nat.zero_le n)
   have hinner_bound (i : ℕ) (hi : 1 ≤ i) (hin : i ≤ n) :
       ‖iteratedFDerivWithin ℝ i (branchPhase k a ∘ e) s z‖ ≤ Q ^ i := by
     rw [iteratedFDerivWithin_of_isOpen i hs hzs]
@@ -1843,10 +1867,14 @@ private def radialFlat (z : ℂ) : ℝ :=
 
 private theorem normSq_contDiff : ContDiff ℝ ∞ Complex.normSq := by
   have hre : ContDiff ℝ ∞ (fun z : ℂ ↦ z.re) := by
-    simpa [Complex.reCLM_apply] using Complex.reCLM.contDiff
+    rw [show (fun z : ℂ ↦ z.re) = (Complex.reCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.reCLM.contDiff
   have him : ContDiff ℝ ∞ (fun z : ℂ ↦ z.im) := by
-    simpa [Complex.imCLM_apply] using Complex.imCLM.contDiff
-  simpa only [Complex.normSq_apply] using hre.mul hre |>.add (him.mul him)
+    rw [show (fun z : ℂ ↦ z.im) = (Complex.imCLM : ℂ → ℝ) by funext z; rfl]
+    exact Complex.imCLM.contDiff
+  rw [show Complex.normSq = fun z : ℂ ↦ z.re * z.re + z.im * z.im by
+    funext z; exact Complex.normSq_apply z]
+  convert! hre.mul hre |>.add (him.mul him) using 1
 
 private theorem radialArgument_contDiff : ContDiff ℝ ∞ radialArgument := by
   unfold radialArgument
@@ -2033,12 +2061,14 @@ private theorem counterexampleSeed_cpow_contDiffAt (k : ℕ) {z : ℂ} (hz : z �
 private theorem oscillatoryFactor_contDiffAt (k : ℕ) {z : ℂ} (hz : z ≠ 0) :
     ContDiffAt ℝ ∞ (oscillatoryFactor k) z := by
   have hstar : ContDiffAt ℝ ∞ (fun w : ℂ ↦ star w) z := by
-    simpa [Complex.conjLIE_apply] using Complex.conjLIE.contDiff.contDiffAt
+    rw [show (fun w : ℂ ↦ star w) = (Complex.conjLIE : ℂ → ℂ) by funext w; rfl]
+    exact Complex.conjLIE.contDiff.contDiffAt
   have hstar_ne : star z ≠ 0 := star_ne_zero.mpr hz
   have hinv : ContDiffAt ℝ ∞ (fun w : ℂ ↦ 100 / star w) z := by
     simpa [div_eq_mul_inv] using contDiffAt_const.mul (hstar.inv hstar_ne)
-  simpa [oscillatoryFactor, Function.comp_def] using
-    (counterexampleSeed_cpow_contDiffAt k (div_ne_zero (by norm_num) hstar_ne)).comp z hinv
+  unfold oscillatoryFactor
+  exact (counterexampleSeed_cpow_contDiffAt k
+    (div_ne_zero (by norm_num) hstar_ne)).comp z hinv
 
 private theorem radialAmplitude_mul_oscillatory_flatness (k : ℕ) :
     ContDiffAt ℝ ∞ (fun z ↦ radialAmplitude z * oscillatoryFactor k z) 0 ∧
@@ -2053,7 +2083,7 @@ private theorem radialAmplitude_mul_oscillatory_flatness (k : ℕ) :
       (fun z ↦ radialAmplitude z * oscillatoryFactor k z) =o[𝓝[≠] 0]
         (id : ℂ → ℂ) := by
     intro m
-    have hsum : (fun z : ℂ ↦ ∑ i ∈ Finset.range (m + 1),
+    have hsum' : (∑ i ∈ Finset.range (m + 1), fun z : ℂ ↦
         (m.choose i : ℝ) * ‖iteratedFDeriv ℝ i radialAmplitude z‖ *
           ‖iteratedFDeriv ℝ (m - i) (oscillatoryFactor k) z‖) =o[𝓝[≠] 0]
         fun z ↦ ‖z‖ := by
@@ -2093,6 +2123,23 @@ private theorem radialAmplitude_mul_oscillatory_flatness (k : ℕ) :
         rw [hN, Real.rpow_one]
       simpa only [mul_assoc] using
         (hprod.congr' EventuallyEq.rfl htarget).const_mul_left (m.choose i : ℝ)
+    have hsum : (fun z : ℂ ↦ ∑ i ∈ Finset.range (m + 1),
+        (m.choose i : ℝ) * ‖iteratedFDeriv ℝ i radialAmplitude z‖ *
+          ‖iteratedFDeriv ℝ (m - i) (oscillatoryFactor k) z‖) =o[𝓝[≠] 0]
+        fun z ↦ ‖z‖ := by
+      have heq : (∑ i ∈ Finset.range (m + 1), fun z : ℂ ↦
+          (m.choose i : ℝ) * ‖iteratedFDeriv ℝ i radialAmplitude z‖ *
+            ‖iteratedFDeriv ℝ (m - i) (oscillatoryFactor k) z‖) =
+          fun z ↦ ∑ i ∈ Finset.range (m + 1),
+            (m.choose i : ℝ) * ‖iteratedFDeriv ℝ i radialAmplitude z‖ *
+              ‖iteratedFDeriv ℝ (m - i) (oscillatoryFactor k) z‖ := by
+        funext z
+        classical
+        induction Finset.range (m + 1) using Finset.induction_on with
+        | empty => simp
+        | @insert a s ha ih => simp [ha, ih]
+      rw [← heq]
+      exact hsum'
     rw [Asymptotics.isLittleO_iff] at hsum ⊢
     intro c hc
     filter_upwards [hsum hc, self_mem_nhdsWithin] with z hbound hz
@@ -2145,7 +2192,8 @@ removes the sign jump of the chosen square-root branch. -/
 theorem counterexample_contDiffAt_of_ne_zero (k : ℕ) {z : ℂ} (hz : z ≠ 0) :
     ContDiffAt ℝ ∞ (counterexample k) z := by
   have hstar : ContDiffAt ℝ ∞ (fun w : ℂ ↦ star w) z := by
-    simpa [Complex.conjLIE_apply] using Complex.conjLIE.contDiff.contDiffAt
+    rw [show (fun w : ℂ ↦ star w) = (Complex.conjLIE : ℂ → ℂ) by funext w; rfl]
+    exact Complex.conjLIE.contDiff.contDiffAt
   have hstar_ne : star z ≠ 0 := star_ne_zero.mpr hz
   have hinv : ContDiffAt ℝ ∞ (fun w : ℂ ↦ 100 / star w) z := by
     simpa [div_eq_mul_inv] using contDiffAt_const.mul (hstar.inv hstar_ne)
@@ -2197,7 +2245,8 @@ theorem counterexample_fderiv_zero (k : ℕ) (hk : 0 < k) :
     ext v
     have hzero := radialAmplitude_mul_oscillatory_iteratedFDeriv_zero (Nat.succ k) 1
     have happ := congrArg (fun L : ℂ [×1]→L[ℝ] ℝ ↦ L ![v]) hzero
-    simpa only [iteratedFDeriv_one_apply, ContinuousMultilinearMap.zero_apply] using happ
+    simpa only [iteratedFDeriv_one_apply, ContinuousMultilinearMap.zero_apply,
+      Matrix.cons_val_zero] using happ
 
 private theorem counterexample_fderiv_fderiv_zero_all (k : ℕ) :
     fderiv ℝ (fun w ↦ fderiv ℝ (counterexample k) w) 0 = 0 := by
@@ -2213,7 +2262,8 @@ private theorem counterexample_fderiv_fderiv_zero_all (k : ℕ) :
   ext v w
   have hzero := radialAmplitude_mul_oscillatory_iteratedFDeriv_zero k 2
   have happ := congrArg (fun L : ℂ [×2]→L[ℝ] ℝ ↦ L ![v, w]) hzero
-  simpa only [iteratedFDeriv_two_apply, ContinuousMultilinearMap.zero_apply] using happ
+  simpa only [iteratedFDeriv_two_apply, ContinuousMultilinearMap.zero_apply,
+    Matrix.cons_val_zero, Matrix.cons_val_one] using happ
 
 /-- The second Fréchet derivative of the counterexample vanishes at the origin. This is the
 flatness consequence used in the index computation. -/
@@ -2408,7 +2458,7 @@ private theorem hasFDerivAt_counterexampleSeed (z : ℂ) :
   have hraw := (((hx.const_mul 2).cos.neg.mul_const (4 : ℝ)⁻¹).add
     (((hy.const_mul 2).cos.const_mul 3).mul_const (10 : ℝ)⁻¹)).add
     (((hy.const_mul 4).cos.neg).mul_const (32 : ℝ)⁻¹) |>.add (hx.sin.mul hy.sin)
-  convert hraw using 1
+  convert! hraw using 1
   · funext u
     simp [counterexampleSeed, sub_eq_add_neg, div_eq_mul_inv]
   · ext v
@@ -2759,12 +2809,16 @@ private theorem exists_even_continuous_seed_argument :
       simp only [Function.comp_apply]
       rw [hθ', hθ']
       apply Subtype.ext
-      simp [qCircle, hmodel_even]
+      change seedTraceFreeHessianModel (-z) / ‖seedTraceFreeHessianModel (-z)‖ =
+        seedTraceFreeHessianModel z / ‖seedTraceFreeHessianModel z‖
+      rw [hmodel_even]
     · simp
   refine ⟨θ, θ.continuous, ?_, fun z ↦ congrFun hθeven z⟩
   intro z
   have hz := congrArg (fun w : Circle ↦ (w : ℂ)) (hθ' z)
-  simpa [qCircle] using hz
+  change Complex.exp ((θ z : ℂ) * Complex.I) =
+    seedTraceFreeHessianModel z / ‖seedTraceFreeHessianModel z‖ at hz
+  exact hz
 
 /-- The lifted leading Hessian model on a circle has argument change `2π(2+k)`. The path in
 the seed variable is chosen continuously, rather than by the discontinuous principal branch. -/
@@ -2867,7 +2921,7 @@ private theorem tendsto_norm_rpow_nhdsWithin_zero {p : ℝ} (hp : 0 < p) :
   have hnorm : Tendsto (fun z : ℂ ↦ ‖z‖) (𝓝[≠] 0) (𝓝 0) := by
     simpa using hnormAt.tendsto.mono_left
       (show 𝓝[≠] (0 : ℂ) ≤ 𝓝 0 from inf_le_left)
-  simpa only [Function.comp_apply, Real.zero_rpow hp.ne'] using hrpow.comp hnorm
+  simpa only [Function.comp_def, Real.zero_rpow hp.ne'] using hrpow.comp hnorm
 
 /-- The three powers occurring in the Hessian error-to-leading ratios all tend to zero for
 positive `k`. -/
@@ -2920,10 +2974,12 @@ private theorem exists_argument_of_norm_error_lt (leading error : ℝ → ℂ) (
   let θ0Map : C(ℝ, ℝ) := ⟨θ0, hθ0⟩
   have hH0 (t : ℝ) : H (0, t) = Circle.exp (θ0Map t) := by
     apply Subtype.ext
-    simpa [H, θ0Map] using (hphase0 t).symm
+    simpa [H, θ0Map, smul_eq_mul] using (hphase0 t).symm
   have hHperiodic (s : I) : H (s, T) = H (s, 0) := by
     apply Subtype.ext
-    simp [H, hperiodicLeading, hperiodicError]
+    change (leading T + (s : ℝ) • error T) / ‖leading T + (s : ℝ) • error T‖ =
+      (leading 0 + (s : ℝ) • error 0) / ‖leading 0 + (s : ℝ) • error 0‖
+    rw [hperiodicLeading, hperiodicError]
   rcases homotopy_preserves_argument_change H θ0Map T C hH0 hHperiodic hchange hC with
     ⟨θ, hθ, hphase, hθchange⟩
   refine ⟨θ, hθ, ?_, hθchange⟩
@@ -3079,14 +3135,15 @@ private theorem hasDerivAt_counterexampleRadialExponent {r : ℝ} (hr : 0 < r) :
   have hpow' : HasDerivAt (fun x : ℝ ↦ -Real.rpow x (-(1 : ℝ) / 4))
       (1 / 4 * Real.rpow r (-(5 : ℝ) / 4)) r := by
     convert hpow using 1
-    simp only [Real.rpow_eq_pow]
-    rw [show -(1 : ℝ) / 4 - 1 = -5 / 4 by ring]
-    ring
+    all_goals first
+      | with_reducible_and_instances rfl
+      | simp only [Real.rpow_eq_pow]
+        rw [show -(1 : ℝ) / 4 - 1 = -5 / 4 by ring]
+        ring
   have hexp' : HasDerivAt (fun x : ℝ ↦ Real.exp (-(x ^ 2)))
       (-2 * r * Real.exp (-(r ^ 2))) r := by
-    convert hexp using 1
-    simp only [Pi.neg_apply, Pi.pow_apply, id_eq, Nat.cast_ofNat]
-    ring
+    convert hexp using 1 <;>
+      simp [Function.comp_def, Pi.neg_apply, Pi.pow_apply, id_eq] <;> ring
   have hrpow : r * Real.rpow r (-(1 : ℝ) / 4) = Real.rpow r (3 / 4) := by
     calc
       r * Real.rpow r (-(1 : ℝ) / 4) =
@@ -3096,8 +3153,11 @@ private theorem hasDerivAt_counterexampleRadialExponent {r : ℝ} (hr : 0 < r) :
       _ = Real.rpow r (3 / 4) := by
         congr 1
         ring
-  convert hpow'.mul hexp' using 1
-  calc
+  have hcoef : Real.exp (-(r ^ 2)) *
+        (1 / 4 * Real.rpow r (-(5 : ℝ) / 4) + 2 * Real.rpow r (3 / 4)) =
+      1 / 4 * Real.rpow r (-(5 : ℝ) / 4) * Real.exp (-(r ^ 2)) +
+        -Real.rpow r (-(1 : ℝ) / 4) * (-2 * r * Real.exp (-(r ^ 2))) := by
+    calc
     Real.exp (-(r ^ 2)) *
           (1 / 4 * Real.rpow r (-(5 : ℝ) / 4) + 2 * Real.rpow r (3 / 4)) =
         1 / 4 * Real.rpow r (-(5 : ℝ) / 4) * Real.exp (-(r ^ 2)) +
@@ -3106,6 +3166,10 @@ private theorem hasDerivAt_counterexampleRadialExponent {r : ℝ} (hr : 0 < r) :
           2 * (r * Real.rpow r (-(1 : ℝ) / 4)) * Real.exp (-(r ^ 2)) := by rw [hrpow]
     _ = 1 / 4 * Real.rpow r (-(5 : ℝ) / 4) * Real.exp (-(r ^ 2)) +
           -Real.rpow r (-(1 : ℝ) / 4) * (-2 * r * Real.exp (-(r ^ 2))) := by ring
+  have hmul := hpow'.mul hexp'
+  rw [← hcoef] at hmul
+  convert hmul using 1
+  all_goals first | with_reducible_and_instances rfl | simp only [Pi.mul_apply]
 
 private theorem hasDerivAt_counterexampleRadialAmplitude {r : ℝ} (hr : 0 < r) :
     HasDerivAt counterexampleRadialAmplitude
@@ -3119,14 +3183,34 @@ private theorem hasDerivAt_counterexampleRadialAmplitude {r : ℝ} (hr : 0 < r) 
         r ^ 2 * (Real.exp (-Real.rpow r (-(1 : ℝ) / 4) * Real.exp (-(r ^ 2))) *
           (Real.exp (-(r ^ 2)) *
             (1 / 4 * Real.rpow r (-(5 : ℝ) / 4) + 2 * Real.rpow r (3 / 4))))) r := by
-    simpa [Pi.mul_apply, Pi.pow_apply, Pi.neg_apply, id_eq] using hnum
+    have heq : (fun x : ℝ ↦ x ^ 2 *
+        Real.exp (-Real.rpow x (-(1 : ℝ) / 4) * Real.exp (-(x ^ 2)))) =ᶠ[nhds r]
+        (id ^ 2 * fun x : ℝ ↦
+          Real.exp (-Real.rpow x (-(1 : ℝ) / 4) * Real.exp (-(x ^ 2)))) := by
+      filter_upwards with x
+      simp only [Pi.mul_apply, Pi.pow_apply, id_eq]
+    with_reducible_and_instances
+      convert hnum.congr_of_eventuallyEq heq using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | simp only [Pi.mul_apply, Pi.pow_apply, id_eq, Nat.cast_ofNat]
+        ring
   have hden' : HasDerivAt (fun x : ℝ ↦ 1 + x ^ 2) (2 * r) r := by
-    convert hden using 1
-    norm_num [Pi.add_apply, Pi.pow_apply, id_eq]
+    have heq : (fun x : ℝ ↦ 1 + x ^ 2) =ᶠ[nhds r] ((fun _ : ℝ ↦ 1) + id ^ 2) := by
+      filter_upwards with x
+      simp only [Pi.add_apply, Pi.pow_apply, id_eq]
+    with_reducible_and_instances
+      convert hden.congr_of_eventuallyEq heq using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | simp only [Pi.add_apply, Pi.pow_apply, id_eq, Nat.cast_ofNat]
+        ring
+  unfold counterexampleRadialAmplitude counterexampleRadialLogDerivOne
   convert hnum'.div hden' (by positivity) using 1
-  simp only [counterexampleRadialAmplitude, counterexampleRadialLogDerivOne]
-  field_simp [hr.ne']
-  ring
+  all_goals first
+    | with_reducible_and_instances rfl
+    | field_simp [hr.ne']
+      ring
 
 private theorem hasDerivAt_counterexampleRadialLogDerivOne {r : ℝ} (hr : 0 < r) :
     HasDerivAt counterexampleRadialLogDerivOne (counterexampleRadialLogDerivTwo r) r := by
@@ -3159,36 +3243,53 @@ private theorem hasDerivAt_counterexampleRadialLogDerivOne {r : ℝ} (hr : 0 < r
         ring
   have hfirst' : HasDerivAt (fun x : ℝ ↦ 2 / x) (-2 / r ^ 2) r := by
     convert hfirst using 1
-    simp only [id_eq, zero_mul]
-    field_simp [hr0]
-    ring
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext x
+        rfl
+      | simp only [Pi.div_apply, id_eq, zero_mul]
+        field_simp [hr0]
+        ring
   have hmiddle' : HasDerivAt (fun x : ℝ ↦ 2 * x / (1 + x ^ 2))
       (2 * (1 - r ^ 2) / (1 + r ^ 2) ^ 2) r := by
     convert hmiddle using 1
-    simp only [Pi.mul_apply, Pi.add_apply, Pi.pow_apply, id_eq,
-      Nat.cast_ofNat, zero_mul, zero_add]
-    field_simp
-    ring
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext x
+        rfl
+      | simp only [Pi.div_apply, Pi.mul_apply, Pi.add_apply, Pi.pow_apply, id_eq,
+          Nat.cast_ofNat, zero_mul, zero_add]
+        field_simp
+        ring
   have hlast' : HasDerivAt (fun x : ℝ ↦ Real.exp (-(x ^ 2)) *
       (1 / 4 * Real.rpow x (-(5 : ℝ) / 4) + 2 * Real.rpow x (3 / 4)))
       (Real.exp (-(r ^ 2)) *
         (Real.rpow r (-(1 : ℝ) / 4) - 5 / 16 * Real.rpow r (-(9 : ℝ) / 4) -
           4 * Real.rpow r (7 / 4))) r := by
     convert hlast using 1
-    simp only [Pi.mul_apply, Pi.add_apply, Pi.neg_apply, Pi.pow_apply, id_eq,
-      Nat.cast_ofNat, zero_mul, zero_add, Real.rpow_eq_pow]
-    norm_num only [Nat.reduceSub, pow_one, mul_one, one_mul]
-    have hseven' : r * r ^ ((3 : ℝ) / 4) = r ^ ((7 : ℝ) / 4) := by
-      simpa only [← Real.rpow_eq_pow] using hseven
-    have hminus' : r * r ^ (-(5 : ℝ) / 4) = r ^ (-(1 : ℝ) / 4) := by
-      simpa only [← Real.rpow_eq_pow] using hminus
-    have hminus'' : r * r ^ (-(5 / 4 : ℝ)) = r ^ (-(1 / 4 : ℝ)) := by
-      convert hminus' using 1 <;> ring
-    rw [← hseven', ← hminus'']
-    ring
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext x
+        simp only [Pi.mul_apply, Pi.add_apply, Pi.neg_apply, Pi.pow_apply, id_eq,
+          Real.rpow_eq_pow]
+      | simp only [Pi.mul_apply, Pi.add_apply, Pi.neg_apply, Pi.pow_apply, id_eq,
+          Nat.cast_ofNat, zero_mul, zero_add, Real.rpow_eq_pow]
+        norm_num only [Nat.reduceSub, pow_one, mul_one, one_mul]
+        have hseven' : r * r ^ ((3 : ℝ) / 4) = r ^ ((7 : ℝ) / 4) := by
+          simpa only [← Real.rpow_eq_pow] using hseven
+        have hminus' : r * r ^ (-(5 : ℝ) / 4) = r ^ (-(1 : ℝ) / 4) := by
+          simpa only [← Real.rpow_eq_pow] using hminus
+        have hminus'' : r * r ^ (-(5 / 4 : ℝ)) = r ^ (-(1 / 4 : ℝ)) := by
+          convert hminus' using 1 <;> ring_nf
+        rw [← hseven', ← hminus'']
+        ring
+  unfold counterexampleRadialLogDerivOne counterexampleRadialLogDerivTwo
   convert hfirst'.sub hmiddle' |>.add hlast' using 1
-  simp only [counterexampleRadialLogDerivTwo]
-  ring
+  all_goals first
+    | with_reducible_and_instances rfl
+    | funext x
+      rfl
+    | ring_nf
 
 private theorem hasDerivAt_counterexampleRadialAmplitude_deriv {r : ℝ} (hr : 0 < r) :
     HasDerivAt (fun x ↦ counterexampleRadialAmplitude x *
@@ -3197,7 +3298,11 @@ private theorem hasDerivAt_counterexampleRadialAmplitude_deriv {r : ℝ} (hr : 0
         (counterexampleRadialLogDerivOne r ^ 2 + counterexampleRadialLogDerivTwo r)) r := by
   convert (hasDerivAt_counterexampleRadialAmplitude hr).mul
     (hasDerivAt_counterexampleRadialLogDerivOne hr) using 1
-  ring
+  all_goals first
+    | with_reducible_and_instances rfl
+    | funext x
+      rfl
+    | ring
 
 private theorem hasFDerivAt_norm_complex {z : ℂ} (hz : z ≠ 0) :
     HasFDerivAt (fun w : ℂ ↦ ‖w‖)
@@ -3210,7 +3315,7 @@ private theorem hasFDerivAt_norm_complex {z : ℂ} (hz : z ≠ 0) :
       ring]
     positivity
   have hsqrt := (Real.hasDerivAt_sqrt hsquare_ne).comp_hasFDerivAt z hsquare
-  convert hsqrt using 1
+  convert hsqrt using 1 <;> try with_reducible_and_instances rfl
   · ext w
     simp only [Function.comp_apply, Pi.add_apply, Complex.reCLM_apply, Complex.imCLM_apply]
     rw [Complex.norm_def, Complex.normSq_apply]
@@ -3319,25 +3424,35 @@ private theorem hasFDerivAt_counterexamplePrincipalBranch (k : ℕ) {z : ℂ} (h
         (Complex.conjCLE : ℂ →L[ℝ] ℂ)) z := by
   have hstar : HasFDerivAt (fun y : ℂ ↦ star y)
       (Complex.conjCLE : ℂ →L[ℝ] ℂ) z := by
-    simpa [Complex.conjCLE_apply] using Complex.conjCLE.hasFDerivAt
+    rw [show (fun y : ℂ ↦ star y) = (Complex.conjCLE : ℂ → ℂ) by funext y; rfl]
+    exact Complex.conjCLE.hasFDerivAt
   have hstar0 : star z ≠ 0 := (map_ne_zero (starRingEnd ℂ)).mpr hz
   have hinvComplex : HasDerivAt (fun u : ℂ ↦ 100 / u) (-100 / (star z) ^ 2) (star z) := by
     convert (hasDerivAt_const (star z) 100).div (hasDerivAt_id (star z)) hstar0 using 1
-    simp only [id_eq, zero_mul]
-    field_simp
-    ring
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext u
+        rfl
+      | simp only [Pi.div_apply, id_eq, zero_mul]
+        field_simp
+        ring
   have hinv : HasFDerivAt (fun y : ℂ ↦ 100 / star y)
       ((-100 / (star z) ^ 2) • (Complex.conjCLE : ℂ →L[ℝ] ℂ)) z := by
-    simpa only [Function.comp_apply] using hinvComplex.comp_hasFDerivAt z hstar
+    convert hinvComplex.comp_hasFDerivAt z hstar using 1
+    all_goals first | with_reducible_and_instances rfl | simp [Function.comp_def]
   have hpowerComplex :=
     (hasDerivAt_id (100 / star z)).cpow_const (c := (k : ℂ) / 2) hslit
   let D : ℂ →L[ℝ] ℂ :=
-    ((((k : ℂ) / 2) * Complex.cpow (100 / star z) ((k : ℂ) / 2 - 1)) *
+    ((((k : ℂ) / 2) * (100 / star z) ^ ((k : ℂ) / 2 - 1)) *
       (-100 / (star z) ^ 2)) • (Complex.conjCLE : ℂ →L[ℝ] ℂ)
   have hpower : HasFDerivAt
       (fun y : ℂ ↦ Complex.cpow (100 / star y) ((k : ℂ) / 2)) D z := by
-    simpa only [D, Function.comp_apply, id_eq, mul_one, smul_smul] using
-      hpowerComplex.comp_hasFDerivAt z hinv
+    convert hpowerComplex.comp_hasFDerivAt z hinv using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp only [D, Function.comp_apply, id_eq, mul_one, smul_smul]
   apply hpower.congr_fderiv
   ext v
   have hu0 : 100 / star z ≠ 0 := div_ne_zero (by norm_num) hstar0
@@ -3345,6 +3460,8 @@ private theorem hasFDerivAt_counterexamplePrincipalBranch (k : ℕ) {z : ℂ} (h
   have hcpow : Complex.cpow (100 / star z) ((k : ℂ) / 2 - 1) =
       Complex.cpow (100 / star z) ((k : ℂ) / 2) /
         Complex.cpow (100 / star z) 1 := Complex.cpow_sub _ _ hu0
+  change (((((k : ℂ) / 2) * Complex.cpow (100 / star z) ((k : ℂ) / 2 - 1)) *
+      (-100 / (star z) ^ 2)) • (Complex.conjCLE : ℂ →L[ℝ] ℂ)) v = _
   rw [hcpow]
   simp [Complex.conjCLE_apply]
   field_simp
@@ -3360,7 +3477,8 @@ private theorem hasFDerivAt_counterexamplePrincipalBranch_barDeriv (k : ℕ) {z 
           (Complex.conjCLE : ℂ →L[ℝ] ℂ)) z := by
   have hstar : HasFDerivAt (fun y : ℂ ↦ star y)
       (Complex.conjCLE : ℂ →L[ℝ] ℂ) z := by
-    simpa [Complex.conjCLE_apply] using Complex.conjCLE.hasFDerivAt
+    rw [show (fun y : ℂ ↦ star y) = (Complex.conjCLE : ℂ → ℂ) by funext y; rfl]
+    exact Complex.conjCLE.hasFDerivAt
   have hstar0 : star z ≠ 0 := (map_ne_zero (starRingEnd ℂ)).mpr hz
   have hbranch := hasFDerivAt_counterexamplePrincipalBranch k hz hslit
   have hstarInv := (hasFDerivAt_inv' (𝕜 := ℝ) hstar0).comp z hstar
@@ -3415,7 +3533,8 @@ private theorem hasFDerivAt_counterexampleAlternateBranch_barDeriv (k : ℕ) {z 
           (star z) ^ 2) • (Complex.conjCLE : ℂ →L[ℝ] ℂ)) z := by
   have hstar : HasFDerivAt (fun y : ℂ ↦ star y)
       (Complex.conjCLE : ℂ →L[ℝ] ℂ) z := by
-    simpa [Complex.conjCLE_apply] using Complex.conjCLE.hasFDerivAt
+    rw [show (fun y : ℂ ↦ star y) = (Complex.conjCLE : ℂ → ℂ) by funext y; rfl]
+    exact Complex.conjCLE.hasFDerivAt
   have hstar0 : star z ≠ 0 := (map_ne_zero (starRingEnd ℂ)).mpr hz
   have hbranch := hasFDerivAt_counterexampleAlternateBranch k hz hslit
   have hstarInv := (hasFDerivAt_inv' (𝕜 := ℝ) hstar0).comp z hstar
@@ -3486,18 +3605,33 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
     fderiv ℝ (fun y : ℂ ↦ (counterexampleRadialAmplitude ‖y‖ : ℂ)) z
   have hA : HasFDerivAt
       (fun y : ℂ ↦ (counterexampleRadialAmplitude ‖y‖ : ℂ)) DA z := by
-    exact (by simpa using hA0.differentiableAt : DifferentiableAt ℝ
-      (fun y : ℂ ↦ (counterexampleRadialAmplitude ‖y‖ : ℂ)) z).hasFDerivAt
+    apply DifferentiableAt.hasFDerivAt
+    convert hA0.differentiableAt using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp [Function.comp_def]
   let Dseed : ℂ →L[ℝ] ℂ :=
     fderiv ℝ (fun y : ℂ ↦ (counterexampleSeed (W y) : ℂ)) z
   have hseed : HasFDerivAt
       (fun y : ℂ ↦ (counterexampleSeed (W y) : ℂ)) Dseed z := by
-    exact (by simpa using hseed0.differentiableAt : DifferentiableAt ℝ
-      (fun y : ℂ ↦ (counterexampleSeed (W y) : ℂ)) z).hasFDerivAt
+    apply DifferentiableAt.hasFDerivAt
+    convert hseed0.differentiableAt using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp [Function.comp_def]
   let Dq : ℂ →L[ℝ] ℂ := fderiv ℝ (fun y : ℂ ↦ seedWirtingerModel (W y)) z
   have hq : HasFDerivAt (fun y : ℂ ↦ seedWirtingerModel (W y)) Dq z := by
-    exact (by simpa using hq0.differentiableAt : DifferentiableAt ℝ
-      (fun y : ℂ ↦ seedWirtingerModel (W y)) z).hasFDerivAt
+    apply DifferentiableAt.hasFDerivAt
+    convert hq0.differentiableAt using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp [Function.comp_def]
   have hone0 := hR.mul hseed
   have htwo0 := (hasFDerivAt_const (2 : ℂ) z).mul ((hA.mul hq).mul hB)
   let Done : ℂ →L[ℝ] ℂ := fderiv ℝ (fun y : ℂ ↦
@@ -3506,17 +3640,25 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
   have hone : HasFDerivAt (fun y : ℂ ↦
       ((counterexampleRadialAmplitude ‖y‖ * counterexampleRadialLogDerivOne ‖y‖ : ℂ) *
         y / ‖y‖) * counterexampleSeed (W y)) Done z := by
-    exact (by simpa using hone0.differentiableAt : DifferentiableAt ℝ (fun y : ℂ ↦
-      ((counterexampleRadialAmplitude ‖y‖ * counterexampleRadialLogDerivOne ‖y‖ : ℂ) *
-        y / ‖y‖) * counterexampleSeed (W y)) z).hasFDerivAt
+    apply DifferentiableAt.hasFDerivAt
+    convert hone0.differentiableAt using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp [Pi.mul_apply]
   let Dtwo : ℂ →L[ℝ] ℂ := fderiv ℝ (fun y : ℂ ↦
     2 * counterexampleRadialAmplitude ‖y‖ * seedWirtingerModel (W y) * B y) z
   have htwo : HasFDerivAt (fun y : ℂ ↦
       2 * counterexampleRadialAmplitude ‖y‖ * seedWirtingerModel (W y) * B y)
       Dtwo z := by
-    exact (by simpa [mul_assoc] using htwo0.differentiableAt : DifferentiableAt ℝ
-      (fun y : ℂ ↦
-        2 * counterexampleRadialAmplitude ‖y‖ * seedWirtingerModel (W y) * B y) z).hasFDerivAt
+    apply DifferentiableAt.hasFDerivAt
+    convert htwo0.differentiableAt using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        simp [Pi.mul_apply, mul_assoc]
+      | simp [Pi.mul_apply, mul_assoc]
   have hG0 := hone.add htwo
   let DG : ℂ →L[ℝ] ℂ := Done + Dtwo
   have hG : HasFDerivAt (fun y : ℂ ↦
@@ -3524,7 +3666,12 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
           y / ‖y‖ * counterexampleSeed (W y) +
         2 * counterexampleRadialAmplitude ‖y‖ * seedWirtingerModel (W y) * B y)
       DG z := by
-    simpa only [DG, Pi.add_apply, mul_assoc] using hG0
+    convert hG0 using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext y
+        rfl
+      | simp only [DG, Pi.add_apply, mul_assoc]
   have hAbar : DA 1 + Complex.I * DA Complex.I =
       (counterexampleRadialAmplitude ‖z‖ *
         counterexampleRadialLogDerivOne ‖z‖ : ℂ) * z / ‖z‖ := by
@@ -3535,7 +3682,12 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
             z.im / ‖z‖) • Complex.imCLM))
     have hA0' : HasFDerivAt
         (fun y : ℂ ↦ (counterexampleRadialAmplitude ‖y‖ : ℂ)) DA0 z := by
-      simpa only [DA0, Function.comp_apply] using hA0
+      convert hA0 using 1
+      all_goals first
+        | with_reducible_and_instances rfl
+        | funext y
+          rfl
+        | simp only [DA0, Function.comp_apply]
     have hDA : DA = DA0 := hA.unique hA0'
     rw [hDA]
     simp [DA0, Complex.ofRealCLM_apply, Complex.reCLM_apply, Complex.imCLM_apply]
@@ -3558,7 +3710,12 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
         ((B z) • (Complex.conjCLE : ℂ →L[ℝ] ℂ)))
     have hseed0' : HasFDerivAt
         (fun y : ℂ ↦ (counterexampleSeed (W y) : ℂ)) Dseed0 z := by
-      simpa only [Dseed0, Function.comp_apply] using hseed0
+      convert hseed0 using 1
+      all_goals first
+        | with_reducible_and_instances rfl
+        | funext y
+          rfl
+        | simp only [Dseed0, Function.comp_apply]
     have hDseed : Dseed = Dseed0 := hseed.unique hseed0'
     rw [hDseed, seedWirtingerModel_eq_gradient]
     simp [Dseed0, seedGradient, Complex.ofRealCLM_apply, Complex.conjCLE_apply,
@@ -3569,7 +3726,12 @@ private theorem exists_radial_seed_gradient_fderiv (W B : ℂ → ℂ) (C : ℂ)
     let Dq0 : ℂ →L[ℝ] ℂ := Q.comp
       ((B z) • (Complex.conjCLE : ℂ →L[ℝ] ℂ))
     have hq0' : HasFDerivAt (fun y : ℂ ↦ seedWirtingerModel (W y)) Dq0 z := by
-      simpa only [Dq0, Function.comp_apply] using hq0
+      convert hq0 using 1
+      all_goals first
+        | with_reducible_and_instances rfl
+        | funext y
+          rfl
+        | simp only [Dq0, Function.comp_apply]
     have hDqone : Dq0 1 = Q (B z) := by
       simp [Dq0, Complex.conjCLE_apply]
     have hDqI : Dq0 Complex.I = Q (-Complex.I * B z) := by
@@ -4625,7 +4787,7 @@ private local instance : Fact (Module.finrank ℝ ℝ³ = 2 + 1) :=
 private noncomputable def sphereAmbientMfderiv
     (F : sphere (0 : ℝ³) 1 → ℝ³) (p : sphere (0 : ℝ³) 1) :
     TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
-  mfderiv (𝓡 2) 𝓘(ℝ, ℝ³) F p
+  mvfderiv (𝓡 2) F p
 
 private theorem traceFreeHessian_eq_second_fderiv_global (f : ℂ → ℝ) (z : ℂ) :
     traceFreeHessian f z =
@@ -4900,22 +5062,30 @@ private theorem counterexampleSphereChart_fderiv_zero_apply (v : ℂ) :
     simpa using (hasStrictFDerivAt_norm_sq (0 : ℂ)).hasFDerivAt
   have hden : HasFDerivAt (fun z : ℂ ↦ (‖z‖ ^ 2 + 1)⁻¹)
       (0 : ℂ →L[ℝ] ℝ) 0 := by
-    convert (hasDerivAt_inv
-      (by norm_num : ‖(0 : ℂ)‖ ^ 2 + (1 : ℝ) ≠ 0)).hasFDerivAt.comp 0
-      (hs.add_const 1) using 1 ; ext x ; simp
+    with_reducible_and_instances
+      convert (hasDerivAt_inv
+        (by norm_num : ‖(0 : ℂ)‖ ^ 2 + (1 : ℝ) ≠ 0)).hasFDerivAt.comp 0
+        (hs.add_const 1) using 1 <;> ext x <;> simp
   have hlinear : HasFDerivAt
       (fun z : ℂ ↦ 2 • (counterexampleTwoTangentEquiv z : ℝ³)) (T + T) 0 := by
-    simpa only [two_smul] using hT.add hT
+    convert hT.add hT using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext z
+        simp only [Pi.add_apply, two_smul]
+      | simp only [two_smul]
   have hradial : HasFDerivAt
       (fun z : ℂ ↦ (‖z‖ ^ 2 - 1) • (counterexampleNorthPole : ℝ³))
       (0 : ℂ →L[ℝ] ℝ³) 0 := by
-    convert (hs.sub_const 1).smul_const (counterexampleNorthPole : ℝ³) using 1 ;
-      ext x ; simp
+    with_reducible_and_instances
+      convert (hs.sub_const 1).smul_const (counterexampleNorthPole : ℝ³) using 1 <;>
+        ext x <;> simp
   have hnum : HasFDerivAt
       (fun z : ℂ ↦ 2 • (counterexampleTwoTangentEquiv z : ℝ³) +
         (‖z‖ ^ 2 - 1) • (counterexampleNorthPole : ℝ³))
       (T + T) 0 := by
-    simpa using hlinear.add hradial
+    convert hlinear.add hradial using 1
+    all_goals first | with_reducible_and_instances rfl | simp
   have hprod := hden.smul hnum
   change (fderiv ℝ (((fun z : ℂ ↦ (‖z‖ ^ 2 + 1)⁻¹) •
     fun z ↦ 2 • (counterexampleTwoTangentEquiv z : ℝ³) +
@@ -5200,7 +5370,10 @@ private theorem counterexampleSphereCoord_oppositeChart_reciprocal
 private theorem counterexampleOppositeSphereChart_zero :
     (stereographic' 2 (-counterexampleNorthPole)).symm 0 = counterexampleNorthPole := by
   apply Subtype.ext
-  simp [stereographic'_symm_apply]
+  rw [stereographic'_symm_apply]
+  dsimp only
+  rw [map_zero]
+  simp
 
 /-- In the north-pole chart, the pointwise extension is exactly the smooth reciprocal
 representative composed with a fixed real-linear coordinate. -/
@@ -5212,7 +5385,7 @@ private theorem counterexampleTwoSphereExtension_oppositeChart
   by_cases hx : x = 0
   · subst x
     have hlinear : counterexampleTwoReciprocalLinearCoord 0 = 0 := by
-      simp [counterexampleTwoReciprocalLinearCoord]
+      simp only [counterexampleTwoReciprocalLinearCoord, map_zero, Submodule.coe_zero, smul_zero]
     rw [counterexampleOppositeSphereChart_zero, hlinear, counterexampleTwoReciprocal_zero]
     simp [counterexampleTwoSphereExtension]
   · have htransition := counterexampleSphereCoord_oppositeChart_reciprocal hx
@@ -5317,8 +5490,7 @@ private theorem counterexampleTwoReciprocalSphereChart_fderiv_apply (w v : ℂ) 
       (hs.add_const 10000) using 1
     all_goals
       ext x
-      simp
-      ring
+      simp <;> ring
   have hnum : HasFDerivAt
       (fun z : ℂ ↦ (200 : ℝ) • (counterexampleTwoTangentEquiv z : ℝ³) +
         (10000 - ‖z‖ ^ 2) • (counterexampleNorthPole : ℝ³))
@@ -5336,8 +5508,7 @@ private theorem counterexampleTwoReciprocalSphereChart_fderiv_apply (w v : ℂ) 
         ((200 : ℝ) • (counterexampleTwoTangentEquiv z : ℝ³) +
           (10000 - ‖z‖ ^ 2) • (counterexampleNorthPole : ℝ³)) := by
     funext z
-    simpa only [← Nat.cast_smul_eq_nsmul ℝ 200] using
-      counterexampleTwoReciprocalSphereChart_coe z
+    simpa only [ofNat_smul_eq_nsmul] using counterexampleTwoReciprocalSphereChart_coe z
   rw [heq]
   change (fderiv ℝ
     (((fun z : ℂ ↦ (‖z‖ ^ 2 + 10000)⁻¹) •
@@ -5630,7 +5801,7 @@ private theorem rpow_mul_exp_neg_le_factorial {y c a : ℝ} (n : ℕ)
           (Real.exp_le_one_iff.mpr (mul_nonpos_of_nonpos_of_nonneg (neg_nonpos.mpr hc.le) hy))
           (Real.exp_nonneg _) zero_le_one
       _ ≤ 1 + n.factorial / c ^ n := by
-        simpa only [one_mul] using
+        simpa only [id_eq, one_mul] using
           (le_add_of_nonneg_right (show 0 ≤ n.factorial / c ^ n by positivity))
   · have h1y : 1 ≤ y := le_of_not_ge hy1
     have hpower : y ^ a ≤ y ^ n := by
@@ -5792,8 +5963,10 @@ private theorem reciprocalMetricDamping_bound {y : ℝ} (hy : 0 ≤ y) :
         exact Real.exp_le_one_iff.mpr (neg_nonpos.mpr hpsi)
       _ < 164000000 := by norm_num
   · have hy8 : (256 : ℝ) ≤ y ^ 8 := by
-      convert pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2) (le_of_not_ge hy2) 8 using 1 ;
-        norm_num
+      convert pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2) (le_of_not_ge hy2) 8 using 1
+      all_goals first
+        | with_reducible_and_instances rfl
+        | norm_num
     have hypos : 0 < y := lt_of_lt_of_le (by norm_num) (le_of_not_ge hy2)
     have hinv : y ^ (-(8 : ℝ)) ≤ 1 / 256 := by
       rw [Real.rpow_neg hy]
@@ -5878,21 +6051,21 @@ private theorem radialExtension_contDiffOn_compl_of_contMDiff
     (hsmooth : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ) ∞ h) :
     ContDiffOn ℝ ∞ (SphereSupport.radialExtension h) {0}ᶜ := by
   let U : TopologicalSpace.Opens ℝ³ := ⟨{0}ᶜ, isOpen_compl_singleton⟩
-  have hnorm : ContMDiff 𝓘(ℝ, ℝ³) 𝓘(ℝ, ℝ) ∞ (fun x : U ↦ ‖(x : ℝ³)‖) := by
+  have hnorm : ContMDiff (𝓡 3) 𝓘(ℝ, ℝ) ∞ (fun x : U ↦ ‖(x : ℝ³)‖) := by
     intro x
     exact (contDiffAt_norm ℝ x.property).contMDiffAt.comp x
       contMDiff_subtype_val.contMDiffAt
   have hnorm_ne : ∀ x : U, ‖(x : ℝ³)‖ ≠ 0 := fun x ↦ norm_ne_zero_iff.mpr x.property
-  have hnorm_inv : ContMDiff 𝓘(ℝ, ℝ³) 𝓘(ℝ, ℝ) ∞
+  have hnorm_inv : ContMDiff (𝓡 3) 𝓘(ℝ, ℝ) ∞
       (fun x : U ↦ ‖(x : ℝ³)‖⁻¹) := hnorm.inv₀ hnorm_ne
   have hnormalize_mem (x : U) : ‖(x : ℝ³)‖⁻¹ • (x : ℝ³) ∈ sphere (0 : ℝ³) 1 := by
     rw [mem_sphere_zero_iff_norm, norm_smul, Real.norm_eq_abs, abs_inv, abs_norm,
       inv_mul_cancel₀ (hnorm_ne x)]
   let normalize : U → sphere (0 : ℝ³) 1 := fun x ↦
     ⟨‖(x : ℝ³)‖⁻¹ • (x : ℝ³), hnormalize_mem x⟩
-  have hnormalize : ContMDiff 𝓘(ℝ, ℝ³) (𝓡 2) ∞ normalize := by
+  have hnormalize : ContMDiff (𝓡 3) (𝓡 2) ∞ normalize := by
     exact (hnorm_inv.smul contMDiff_subtype_val).codRestrict_sphere hnormalize_mem
-  have hradial : ContMDiff 𝓘(ℝ, ℝ³) 𝓘(ℝ, ℝ) ∞
+  have hradial : ContMDiff (𝓡 3) 𝓘(ℝ, ℝ) ∞
       (fun x : U ↦ SphereSupport.radialExtension h (x : ℝ³)) := by
     apply (hnorm.mul (hsmooth.comp hnormalize)).congr
     intro x
@@ -5905,10 +6078,10 @@ private theorem radialExtension_contDiffOn_compl_of_contMDiff
     rw [SphereSupport.radialExtension, dif_neg hx0]
   intro x hx
   let xU : U := ⟨x, hx⟩
-  have hx_smooth : ContMDiffAt 𝓘(ℝ, ℝ³) 𝓘(ℝ, ℝ) ∞
+  have hx_smooth : ContMDiffAt (𝓡 3) 𝓘(ℝ, ℝ) ∞
       (SphereSupport.radialExtension h) x := by
     exact contMDiffAt_subtype_iff.mp (hradial.contMDiffAt :
-      ContMDiffAt 𝓘(ℝ, ℝ³) 𝓘(ℝ, ℝ) ∞
+      ContMDiffAt (𝓡 3) 𝓘(ℝ, ℝ) ∞
         (fun y : U ↦ SphereSupport.radialExtension h (y : ℝ³)) xU)
   exact hx_smooth.contDiffAt.contDiffWithinAt
 
@@ -5938,7 +6111,7 @@ smooth. -/
 private theorem homogeneousGradient_contMDiff_of_contMDiff
     (h : sphere (0 : ℝ³) 1 → ℝ)
     (hsmooth : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ) ∞ h) :
-    ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) ∞
+    ContMDiff (𝓡 2) (𝓡 3) ∞
       (SphereSupport.homogeneousGradient (SphereSupport.radialExtension h)) := by
   let H := SphereSupport.radialExtension h
   have hH : ContDiffOn ℝ ∞ H {0}ᶜ :=
@@ -5946,8 +6119,8 @@ private theorem homogeneousGradient_contMDiff_of_contMDiff
   have hDf : ContDiffOn ℝ ∞ (fderiv ℝ H) {0}ᶜ :=
     hH.fderiv_of_isOpen isOpen_compl_singleton (by simp)
   have hgradient : ContDiffOn ℝ ∞ (gradient H) {0}ᶜ := by
-    simpa only [gradient] using
-      (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
+    rw [show gradient H = (InnerProductSpace.toDual ℝ ℝ³).symm ∘ fderiv ℝ H by rfl]
+    exact (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
   intro p
   have hp : (p : ℝ³) ∈ ({0}ᶜ : Set ℝ³) := ne_zero_of_mem_unit_sphere p
   have hp_gradient : ContDiffAt ℝ ∞ (gradient H) (p : ℝ³) :=
@@ -5956,7 +6129,7 @@ private theorem homogeneousGradient_contMDiff_of_contMDiff
 
 /-- The explicit homogeneous-gradient contact map is smooth. -/
 private theorem counterexampleTwoHomogeneousGradient_contMDiff :
-    ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) ∞
+    ContMDiff (𝓡 2) (𝓡 3) ∞
       (SphereSupport.homogeneousGradient
         (SphereSupport.radialExtension counterexampleTwoSphereExtension)) := by
   exact homogeneousGradient_contMDiff_of_contMDiff counterexampleTwoSphereExtension
@@ -6048,7 +6221,7 @@ private theorem counterexampleTwoHomogeneousGradient_reciprocalSphereChart (w : 
     ring
   have htangent (v : ℂ) : inner ℝ (F p - G) (dρ v) = 0 := by
     dsimp only [F, SphereSupport.homogeneousGradient]
-    rw [inner_sub_left, inner_gradient_left hHdiff, ← hdifferentiate v, hfirst]
+    rw [inner_sub_left, inner_gradient_left, ← hdifferentiate v, hfirst]
     have hmetric := (counterexampleTwoReciprocalSphereChart_conformal w
       (complexBarDeriv counterexampleTwoReciprocal w) v).1
     change inner ℝ (dρ (complexBarDeriv counterexampleTwoReciprocal w)) (dρ v) =
@@ -6106,6 +6279,8 @@ private theorem complexBarDeriv_fderiv_eq (u : ℂ → ℝ) (hu : ContDiff ℝ �
       fderiv ℝ (fun z ↦ (fderiv ℝ u z t : ℂ)) w v = (M v t : ℂ) := by
     have ht := hDu.hasFDerivAt.clm_apply (hasFDerivAt_const (x := w) t)
     have hcast := Complex.ofRealCLM.hasFDerivAt.comp w ht
+    rw [show (fun z ↦ (fderiv ℝ u z t : ℂ)) =
+      (Complex.ofRealCLM : ℝ →L[ℝ] ℂ) ∘ fun z ↦ fderiv ℝ u z t by funext z; rfl]
     simpa [M] using congr($hcast.fderiv v)
   have hcomponentDiff (t : ℂ) :
       DifferentiableAt ℝ (fun z ↦ (fderiv ℝ u z t : ℂ)) w := by
@@ -6261,8 +6436,11 @@ private theorem counterexampleTwoReciprocalSphereChart_second_fderiv (w a b : �
     simpa [real_inner_comm] using (innerSL ℝ b).hasFDerivAt
   have hq : HasFDerivAt (fun z ↦ (S z)⁻¹)
       (-((S w) ^ 2)⁻¹ • (2 • innerSL ℝ w)) w := by
-    convert (hasDerivAt_inv (by dsimp only [S]; positivity)).hasFDerivAt.comp w hS using 1 ;
-      ext x ; simp ; ring
+    convert (hasDerivAt_inv (by dsimp only [S]; positivity)).hasFDerivAt.comp w hS using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | ext x
+        simp <;> ring
   have hT : HasFDerivAt
       (fun z : ℂ ↦ (counterexampleTwoTangentEquiv z : ℝ³)) T w := T.hasFDerivAt
   have hR := hI.mul (hq.pow 2)
@@ -6353,7 +6531,7 @@ private theorem counterexampleTwoReciprocalSphereChart_second_fderiv (w a b : �
     convert hcancel (inner ℝ w b) (inner ℝ w a) (inner ℝ b a * 400) 1600 using 1
     all_goals ring
   match_scalars <;> field_simp [hden] <;> try ring
-  all_goals assumption
+  all_goals nlinarith [hcancelFour, hcancelSixteenHundred]
 
 /- The product-rule part of the radius computation is kept separate from the subsequent
 coordinate algebra.  Apart from making the two mathematical steps explicit, this prevents
@@ -6401,17 +6579,19 @@ private theorem counterexampleTwoHomogeneousGradient_reciprocalSphereChart_fderi
       exact (Complex.ofRealCLM.hasFDerivAt.comp w ht).differentiableAt
     change DifferentiableAt ℝ (fun z ↦
       ((fderiv ℝ u z 1 : ℂ) + (fderiv ℝ u z Complex.I : ℂ) * Complex.I) / 2) w
-    simpa only [div_eq_mul_inv] using
-      (((hcomponent 1).add
-        ((hcomponent Complex.I).mul_const Complex.I)).mul_const (2 : ℂ)⁻¹)
+    convert (((hcomponent 1).add
+      ((hcomponent Complex.I).mul_const Complex.I)).mul_const (2 : ℂ)⁻¹) using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext z
+        simp only [Pi.add_apply, div_eq_mul_inv]
   have hscale : HasFDerivAt (fun z : ℂ ↦ (‖z‖ ^ 2 + 10000) ^ 2 / 20000)
       (((4 * D / 20000) • innerSL ℝ w)) w := by
     convert (((hasStrictFDerivAt_norm_sq w).hasFDerivAt.add_const 10000).pow 2).mul_const
       (20000 : ℝ)⁻¹ using 1
     all_goals
       ext x
-      simp [D, div_eq_mul_inv]
-      ring
+      simp [D, div_eq_mul_inv] <;> ring
   have hDρdiff : DifferentiableAt ℝ (fun z ↦ fderiv ℝ ρ z) w :=
     (hρsmooth.fderiv_right (m := 1)
       (show (1 : WithTop ℕ∞) + 1 ≤ (∞ : WithTop ℕ∞) by
@@ -6448,9 +6628,6 @@ private theorem counterexampleTwoHomogeneousGradient_reciprocalSphereChart_fderi
     ContinuousLinearMap.flip_apply, ContinuousLinearMap.smul_apply, innerSL_apply_apply]
   dsimp only [D, g]
   match_scalars <;> try ring
-  change (2 + ‖w‖ ^ 2 * (1 / 5000)) * inner ℝ w v =
-    ‖w‖ ^ 2 * inner ℝ w v * (1 / 5000) + inner ℝ w v * 2
-  ring
 
 /-- Exact radius-tensor formula in the reciprocal chart. The complex-linear coefficient is
 the chart Laplacian, while the anti-linear coefficient is the spherical trace-free Hessian. -/
@@ -6675,9 +6852,9 @@ private theorem complexBarDeriv_comp_norm_sq (β : ℝ → ℝ) (w : ℂ)
   have him : HasFDerivAt (fun z : ℂ ↦ z.im) Complex.imCLM w := Complex.imCLM.hasFDerivAt
   have hs : HasFDerivAt (fun z : ℂ ↦ ‖z‖ ^ 2)
       ((2 * w.re) • Complex.reCLM + (2 * w.im) • Complex.imCLM) w := by
-    convert (hre.pow 2).add (him.pow 2) using 1
+    convert! (hre.pow 2).add (him.pow 2) using 1
     · funext z
-      simpa only [Complex.normSq_apply, pow_two] using Complex.sq_norm z
+      simpa only [Pi.add_apply, Complex.normSq_apply, pow_two] using Complex.sq_norm z
     · ext v
       simp
   have hcomp := hβ.hasDerivAt.hasFDerivAt.comp w hs
@@ -6698,9 +6875,9 @@ private theorem traceFreeHessian_comp_norm_sq (β : ℝ → ℝ) (w : ℂ)
       Complex.reCLM.hasFDerivAt
     have him : HasFDerivAt (fun y : ℂ ↦ y.im) Complex.imCLM z :=
       Complex.imCLM.hasFDerivAt
-    convert (hre.pow 2).add (him.pow 2) using 1
+    convert! (hre.pow 2).add (him.pow 2) using 1
     · funext y
-      simpa only [Complex.normSq_apply, pow_two] using Complex.sq_norm y
+      simpa only [Pi.add_apply, Complex.normSq_apply, pow_two] using Complex.sq_norm y
     · ext v
       simp
   have hβnear : ∀ᶠ z in nhds w, ContDiffAt ℝ 2 β (‖z‖ ^ 2) :=
@@ -6712,20 +6889,19 @@ private theorem traceFreeHessian_comp_norm_sq (β : ℝ → ℝ) (w : ℂ)
     filter_upwards [hβnear] with z hz
     have hcomp :=
       (hz.differentiableAt (by norm_num)).hasDerivAt.hasFDerivAt.comp z (hs z)
-    convert hcomp.fderiv using 1
+    convert! hcomp.fderiv using 1
     ext a
     simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.toSpanSingleton_apply,
       ContinuousLinearMap.smul_apply, smul_eq_mul]
     ring
   have hderivβ : ContDiffAt ℝ 1 (fun x ↦ deriv β x) (‖w‖ ^ 2) := by
-    simpa only [fderiv_apply_one_eq_deriv] using
-      ((hβ.fderiv_right (m := 1) (by norm_num)).clm_apply contDiffAt_const)
+    convert! ((hβ.fderiv_right (m := 1) (by norm_num)).clm_apply contDiffAt_const) using 1
   have hscalar : HasFDerivAt (fun z : ℂ ↦ deriv β (‖z‖ ^ 2))
       (deriv (fun x ↦ deriv β x) (‖w‖ ^ 2) •
         ((2 * w.re) • Complex.reCLM + (2 * w.im) • Complex.imCLM)) w := by
     have hcomp :=
       (hderivβ.differentiableAt (by norm_num)).hasDerivAt.hasFDerivAt.comp w (hs w)
-    convert hcomp using 1
+    convert! hcomp using 1
     ext a
     simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.toSpanSingleton_apply,
       ContinuousLinearMap.smul_apply, smul_eq_mul]
@@ -6756,9 +6932,9 @@ private theorem chartLaplacian_comp_norm_sq (β : ℝ → ℝ) (w : ℂ)
       Complex.reCLM.hasFDerivAt
     have him : HasFDerivAt (fun y : ℂ ↦ y.im) Complex.imCLM z :=
       Complex.imCLM.hasFDerivAt
-    convert (hre.pow 2).add (him.pow 2) using 1
+    convert! (hre.pow 2).add (him.pow 2) using 1
     · funext y
-      simpa only [Complex.normSq_apply, pow_two] using Complex.sq_norm y
+      simpa only [Pi.add_apply, Complex.normSq_apply, pow_two] using Complex.sq_norm y
     · ext v
       simp
   have hβnear : ∀ᶠ z in nhds w, ContDiffAt ℝ 2 β (‖z‖ ^ 2) :=
@@ -6770,20 +6946,19 @@ private theorem chartLaplacian_comp_norm_sq (β : ℝ → ℝ) (w : ℂ)
     filter_upwards [hβnear] with z hz
     have hcomp :=
       (hz.differentiableAt (by norm_num)).hasDerivAt.hasFDerivAt.comp z (hs z)
-    convert hcomp.fderiv using 1
+    convert! hcomp.fderiv using 1
     ext a
     simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.toSpanSingleton_apply,
       ContinuousLinearMap.smul_apply, smul_eq_mul]
     ring
   have hderivβ : ContDiffAt ℝ 1 (fun x ↦ deriv β x) (‖w‖ ^ 2) := by
-    simpa only [fderiv_apply_one_eq_deriv] using
-      ((hβ.fderiv_right (m := 1) (by norm_num)).clm_apply contDiffAt_const)
+    convert! ((hβ.fderiv_right (m := 1) (by norm_num)).clm_apply contDiffAt_const) using 1
   have hscalar : HasFDerivAt (fun z : ℂ ↦ deriv β (‖z‖ ^ 2))
       (deriv (fun x ↦ deriv β x) (‖w‖ ^ 2) •
         ((2 * w.re) • Complex.reCLM + (2 * w.im) • Complex.imCLM)) w := by
     have hcomp :=
       (hderivβ.differentiableAt (by norm_num)).hasDerivAt.hasFDerivAt.comp w (hs w)
-    convert hcomp using 1
+    convert! hcomp using 1
     ext a
     simp only [ContinuousLinearMap.comp_apply, ContinuousLinearMap.toSpanSingleton_apply,
       ContinuousLinearMap.smul_apply, smul_eq_mul]
@@ -7154,9 +7329,15 @@ private theorem counterexampleTwoReciprocalExponent_deriv_of_pos {s : ℝ} (hs :
   rw [heq.deriv_eq]
   change deriv ((fun x : ℝ ↦ (x / 10000) ^ ((1 : ℝ) / 8) *
     Real.exp (-10000 / x))) s = _
-  rw [show deriv ((fun x : ℝ ↦ (x / 10000) ^ ((1 : ℝ) / 8) *
-      Real.exp (-10000 / x))) s = _ by
-    simpa only [id_eq, Pi.div_apply] using hprod.deriv]
+  have hfun : (fun x : ℝ ↦ (x / 10000) ^ ((1 : ℝ) / 8) *
+      Real.exp (-10000 / x)) =
+      ((fun y : ℝ ↦ (id y / 10000) ^ ((1 : ℝ) / 8)) *
+        fun x : ℝ ↦ Real.exp
+          (((fun _ : ℝ ↦ (-10000 : ℝ)) / (id : ℝ → ℝ)) x)) := by
+    funext x
+    rfl
+  rw [hfun, hprod.deriv]
+  simp only [Pi.mul_apply, Pi.div_apply, Pi.pow_apply, id_eq]
   ring
 
 /-- The same first derivative in the dimensionless variable `t = 10000 / s`. -/
@@ -7222,11 +7403,14 @@ private theorem counterexampleTwoReciprocalExponent_second_deriv_dimensionless
     filter_upwards [Ioi_mem_nhds hs] with x hx
     exact counterexampleTwoReciprocalExponent_deriv_dimensionless hx
   have hT₀ : HasDerivAt (fun x : ℝ ↦ 10000 / x) (-10000 / s ^ 2) s := by
-    convert (hasDerivAt_const s 10000).div (hasDerivAt_id s) hs.ne' using 1
-    all_goals
-      simp only [id_eq]
-      field_simp [hs.ne']
-      ring
+    have h := ((hasDerivAt_id s).inv hs.ne').const_mul (10000 : ℝ)
+    convert h using 1
+    all_goals first
+      | with_reducible_and_instances rfl
+      | funext x
+        simp only [div_eq_mul_inv, Pi.inv_apply, id_eq]
+      | simp only [div_eq_mul_inv, id_eq]
+        field_simp [hs.ne']
   have hcoef : -10000 / s ^ 2 = -t ^ 2 / 10000 := by
     dsimp only [t]
     field_simp [hs.ne']
@@ -7241,9 +7425,16 @@ private theorem counterexampleTwoReciprocalExponent_second_deriv_dimensionless
       heq.deriv_eq
     _ = _ := by
       rw [show deriv P s = _ by
-        simpa only [P, Pi.mul_apply, Pi.add_apply, Pi.neg_apply, Pi.div_apply, id_eq,
-          mul_assoc] using hP.deriv]
+        convert hP.deriv using 1
+        all_goals first
+          | with_reducible_and_instances rfl
+          | congr 1
+            funext x
+            simp [P, Pi.add_apply, Pi.mul_apply, Pi.neg_apply, Pi.div_apply, id_eq]
+            ring]
       rw [show 10000 / s = t by rfl]
+      simp only [Pi.add_apply, Pi.mul_apply, Pi.neg_apply, Pi.div_apply, id_eq]
+      simp only [show 10000 / s = t by rfl]
       rw [← Real.rpow_two t]
       ring_nf
       have h23 : t ^ (7 / 8 : ℝ) * t ^ (2 : ℝ) = t ^ (23 / 8 : ℝ) := by
@@ -7537,7 +7728,7 @@ private theorem counterexampleTwoReciprocalExponent_deriv_abs_le (s : ℝ) (hs :
       intro v
       have happ := congrArg (fun L : ℝ [×1]→L[ℝ] ℝ ↦ L ![v]) hflat
       simpa only [f, iteratedFDeriv_one_apply,
-        ContinuousMultilinearMap.zero_apply] using happ
+        ContinuousMultilinearMap.zero_apply, Matrix.cons_val_zero] using happ
     have hfcont : ContDiff ℝ ∞ f :=
       Real.flatRpowExp.rpow_mul_contDiff (by norm_num) (by norm_num) ((1 : ℝ) / 8)
     have hfDiff : DifferentiableAt ℝ f 0 := hfcont.differentiable (by simp) 0
@@ -7698,7 +7889,7 @@ private theorem chartLaplacian_counterexampleTwoReciprocal_le_of_seed
   have hDB (v : ℂ) : fderiv ℝ B w v =
       -2 * B w * q * inner ℝ w v := by
     have hβderiv : HasDerivAt β (-(B w) * q) s := by
-      convert (hβ.differentiableAt (by norm_num)).hasDerivAt using 1
+      convert! (hβ.differentiableAt (by norm_num)).hasDerivAt using 1
       exact hβ₁.symm
     have hsderiv : HasFDerivAt (fun z : ℂ ↦ ‖z‖ ^ 2) (2 • innerSL ℝ w) w := by
       simpa only [two_smul] using (hasStrictFDerivAt_norm_sq w).hasFDerivAt
@@ -7958,16 +8149,16 @@ private theorem counterexampleTwo_radius_error_bound_away_south_of_laplacian
   let dF : TangentSpace (𝓡 2) (ρ w) →L[ℝ] ℝ³ :=
     sphereAmbientMfderiv F (ρ w)
   have hyv : dn v ∈ (ℝ ∙ (ρ w : ℝ³))ᗮ := by
-    rw [← range_mfderiv_coe_sphere (n := 2) (ρ w)]
+    rw [← range_mvfderiv_subtypeVal (n := 2) (ρ w)]
     exact ⟨v, rfl⟩
   rw [← range_fderiv_counterexampleTwoReciprocalSphereChart w] at hyv
   obtain ⟨a, ha⟩ := hyv
   have hρmd : MDifferentiableAt 𝓘(ℝ, ℂ) (𝓡 2) ρ w :=
     counterexampleTwoReciprocalSphereChart_contMDiff.mdifferentiableAt (by simp)
-  have hNmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³)
+  have hNmd : MDifferentiableAt (𝓡 2) (𝓡 3)
       (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) (ρ w) :=
     (contMDiff_coe_sphere (m := ∞)).mdifferentiableAt (by simp)
-  have hFmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³) F (ρ w) :=
+  have hFmd : MDifferentiableAt (𝓡 2) (𝓡 3) F (ρ w) :=
     counterexampleTwoHomogeneousGradient_contMDiff.mdifferentiableAt (by simp)
   have hchainN := mfderiv_comp_apply w hNmd hρmd a
   have hchainF := mfderiv_comp_apply w hFmd hρmd a
@@ -7976,10 +8167,11 @@ private theorem counterexampleTwo_radius_error_bound_away_south_of_laplacian
   change fderiv ℝ (fun z : ℂ ↦ F (ρ z)) w a =
     dF (mfderiv 𝓘(ℝ, ℂ) (𝓡 2) ρ w a) at hchainF
   have ha_tangent : mfderiv 𝓘(ℝ, ℂ) (𝓡 2) ρ w a = v := by
-    apply mfderiv_coe_sphere_injective (ρ w)
+    apply injective_mvfderiv_subtypeVal_sphere (ρ w)
     change dn (mfderiv 𝓘(ℝ, ℂ) (𝓡 2) ρ w a) = dn v
     rw [← hchainN]
-    simpa only [dρ, ρ] using ha
+    change dρ a = dn v at ha
+    exact ha
   have hchart := counterexampleTwoReciprocal_radius_error_bound_of_laplacian w (hL w) a
   change ‖fderiv ℝ (fun z : ℂ ↦ F (ρ z)) w a -
       (10 ^ 10 : ℝ) • dρ a‖ ≤ 3000000000 * ‖dρ a‖ at hchart
@@ -8009,9 +8201,8 @@ private theorem counterexampleTwo_radius_coercive_away_south_of_laplacian
   have hcauchy : -‖dFv - (10 ^ 10 : ℝ) • dnv‖ * ‖dnv‖ ≤
       inner ℝ (dFv - (10 ^ 10 : ℝ) • dnv) dnv :=
     by
-      convert neg_le_of_abs_le
-        (abs_real_inner_le_norm (dFv - (10 ^ 10 : ℝ) • dnv) dnv) using 1
-      all_goals ring
+      simpa only [neg_mul] using neg_le_of_abs_le
+        (abs_real_inner_le_norm (dFv - (10 ^ 10 : ℝ) • dnv) dnv)
   have hdecompose : dFv =
       (10 ^ 10 : ℝ) • dnv + (dFv - (10 ^ 10 : ℝ) • dnv) := by module
   change 7000000000 * ‖dnv‖ ^ 2 ≤ inner ℝ dFv dnv
@@ -8074,7 +8265,7 @@ private theorem counterexampleTwoHomogeneousGradient_fderiv_south :
       inner ℝ (F (ρs z)) (fderiv ℝ ρ z b) =
           fderiv ℝ H (ρ z) (fderiv ℝ ρ z b) := by
         dsimp only [F]
-        rw [SphereSupport.homogeneousGradient, inner_gradient_left hHz]
+        rw [SphereSupport.homogeneousGradient, inner_gradient_left]
       _ = fderiv ℝ u z b := congr($hchain.fderiv b).symm
   have hnormalIdentity (z b : ℂ) :
       inner ℝ (ρ z) (fderiv ℝ ρ z b) = 0 := by
@@ -8218,15 +8409,15 @@ private theorem counterexampleTwoHomogeneousGradient_mfderiv_south :
   have hvRange : dn v ∈
       (fderiv ℝ (fun z : ℂ ↦ (counterexampleSphereChart z : ℝ³)) 0).range := by
     rw [range_fderiv_counterexampleSphereChart_zero,
-      ← range_mfderiv_coe_sphere (n := 2) (counterexampleSphereChart 0)]
+      ← range_mvfderiv_subtypeVal (n := 2) (counterexampleSphereChart 0)]
     exact ⟨v, rfl⟩
   obtain ⟨a, ha⟩ := hvRange
   have hρmd : MDifferentiableAt 𝓘(ℝ, ℂ) (𝓡 2) counterexampleSphereChart 0 :=
     counterexampleSphereChart_contMDiff.mdifferentiableAt (by simp)
-  have hNmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³) n
+  have hNmd : MDifferentiableAt (𝓡 2) (𝓡 3) n
       (counterexampleSphereChart 0) :=
     (contMDiff_coe_sphere (m := ∞)).mdifferentiableAt (by simp)
-  have hFmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³) F
+  have hFmd : MDifferentiableAt (𝓡 2) (𝓡 3) F
       (counterexampleSphereChart 0) :=
     counterexampleTwoHomogeneousGradient_contMDiff.mdifferentiableAt (by simp)
   have hchainN := mfderiv_comp_apply 0 hNmd hρmd a
@@ -8237,10 +8428,11 @@ private theorem counterexampleTwoHomogeneousGradient_mfderiv_south :
   change fderiv ℝ (fun z : ℂ ↦ F (counterexampleSphereChart z)) 0 a =
     dF (dρ a) at hchainF
   have haTangent : dρ a = v := by
-    apply mfderiv_coe_sphere_injective (counterexampleSphereChart 0)
+    apply injective_mvfderiv_subtypeVal_sphere (counterexampleSphereChart 0)
     change dn (dρ a) = dn v
     rw [← hchainN]
-    simpa only using ha
+    change (fderiv ℝ (fun z : ℂ ↦ (counterexampleSphereChart z : ℝ³)) 0) a = dn v at ha
+    exact ha
   have hsouth := congr($counterexampleTwoHomogeneousGradient_fderiv_south a)
   change fderiv ℝ (fun z : ℂ ↦ F (counterexampleSphereChart z)) 0 a =
       (10 ^ 10 : ℝ) •
@@ -8293,10 +8485,10 @@ private theorem sphericalTraceFreeHessian_eq_zero_of_umbilic_reciprocal
       sphereAmbientMfderiv F (ρ w)
     have hρmd : MDifferentiableAt 𝓘(ℝ, ℂ) (𝓡 2) ρ w :=
       counterexampleTwoReciprocalSphereChart_contMDiff.mdifferentiableAt (by simp)
-    have hNmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³)
+    have hNmd : MDifferentiableAt (𝓡 2) (𝓡 3)
         (fun p : sphere (0 : ℝ³) 1 ↦ (p : ℝ³)) (ρ w) :=
       (contMDiff_coe_sphere (m := ∞)).mdifferentiableAt (by simp)
-    have hFmd : MDifferentiableAt (𝓡 2) 𝓘(ℝ, ℝ³) F (ρ w) :=
+    have hFmd : MDifferentiableAt (𝓡 2) (𝓡 3) F (ρ w) :=
       counterexampleTwoHomogeneousGradient_contMDiff.mdifferentiableAt (by simp)
     have hchainN := mfderiv_comp_apply w hNmd hρmd a
     have hchainF := mfderiv_comp_apply w hFmd hρmd a
@@ -8439,19 +8631,19 @@ private theorem counterexampleTwoHomogeneousGradient_normal :
   have hGsmooth : ContDiffOn ℝ ∞ G {0}ᶜ := by
     have hDf : ContDiffOn ℝ ∞ (fderiv ℝ H) {0}ᶜ :=
       hHsmooth.fderiv_of_isOpen isOpen_compl_singleton (by simp)
-    simpa only [G, gradient] using
-      (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
+    change ContDiffOn ℝ ∞ (gradient H) {0}ᶜ
+    rw [show gradient H = (InnerProductSpace.toDual ℝ ℝ³).symm ∘ fderiv ℝ H by rfl]
+    exact (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
   have hEuler (x : ℝ³) (hx : x ≠ 0) : inner ℝ (G x) x = H x := by
     have hHdiff : DifferentiableAt ℝ H x :=
       (hHsmooth x hx).differentiableWithinAt (by simp) |>.differentiableAt
         (isOpen_compl_singleton.mem_nhds hx)
     dsimp only [G]
-    rw [inner_gradient_left hHdiff]
+    rw [inner_gradient_left]
     have hline : HasDerivAt (fun t : ℝ ↦ H (x + t • x)) (fderiv ℝ H x x) 0 := by
       have harg : HasDerivAt (fun t : ℝ ↦ x + t • x) x 0 := by
-        simpa only [Pi.add_apply, id_eq, zero_add, one_smul] using
-          (hasDerivAt_const (x := (0 : ℝ)) x).add
-            ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const x)
+        simpa only [id_eq, zero_add, one_smul] using
+          ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const x).const_add x
       simpa [Function.comp_def] using
         hHdiff.hasFDerivAt.comp_hasDerivAt_of_eq (x := (0 : ℝ)) harg (by simp)
     have heq : (fun t : ℝ ↦ H (x + t • x)) =ᶠ[nhds 0]
@@ -8463,8 +8655,8 @@ private theorem counterexampleTwoHomogeneousGradient_normal :
         _ = (1 + t) * H x := SphereSupport.radialExtension_smul_of_pos _ _
           (by linarith [(abs_lt.mp ht).1])
     have hright : HasDerivAt (fun t : ℝ ↦ (1 + t) * H x) (H x) 0 := by
-      convert (hasDerivAt_id (𝕜 := ℝ) 0).const_add 1 |>.mul_const (H x) using 1
-      all_goals ring
+      simpa only [id_eq, one_mul] using
+        ((hasDerivAt_id (𝕜 := ℝ) 0).const_add 1).mul_const (H x)
     exact (hline.congr_of_eventuallyEq heq.symm).unique hright
   intro p v
   have hp : (p : ℝ³) ≠ 0 := ne_zero_of_mem_unit_sphere p
@@ -8484,7 +8676,7 @@ private theorem counterexampleTwoHomogeneousGradient_normal :
     change (fderiv ℝ (fun t : ℝ³ ↦ inner ℝ (G t) (id t)) (p : ℝ³)) a =
       (fderiv ℝ H (p : ℝ³)) a at happ
     rw [fderiv_inner_apply ℝ hpG differentiableAt_id a,
-      inner_gradient_left hpH] at happ
+      inner_gradient_left] at happ
     simp only [fderiv_id, ContinuousLinearMap.id_apply, id_eq] at happ
     rw [real_inner_comm]
     linarith
@@ -8529,8 +8721,9 @@ private theorem counterexampleTwoRadialExtension_hessian_coercive
   have hGsmooth : ContDiffOn ℝ ∞ G {0}ᶜ := by
     have hDf : ContDiffOn ℝ ∞ (fderiv ℝ H) {0}ᶜ :=
       hHsmooth.fderiv_of_isOpen isOpen_compl_singleton (by simp)
-    simpa only [G, gradient] using
-      (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
+    change ContDiffOn ℝ ∞ (gradient H) {0}ᶜ
+    rw [show gradient H = (InnerProductSpace.toDual ℝ ℝ³).symm ∘ fderiv ℝ H by rfl]
+    exact (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
   have hGscale (y : ℝ³) (hy : y ≠ 0) (a : ℝ) (ha : 0 < a) :
       G (a • y) = G y := by
     have hay : a • y ≠ 0 := smul_ne_zero ha.ne' hy
@@ -8543,7 +8736,7 @@ private theorem counterexampleTwoRadialExtension_hessian_coercive
     apply ext_inner_right ℝ
     intro z
     dsimp only [G]
-    rw [inner_gradient_left hayH, inner_gradient_left hyH]
+    rw [inner_gradient_left, inner_gradient_left]
     have harg : HasFDerivAt (fun z : ℝ³ ↦ a • z)
         (a • ContinuousLinearMap.id ℝ ℝ³) y := by fun_prop
     have hleft := hayH.hasFDerivAt.comp y harg
@@ -8572,9 +8765,8 @@ private theorem counterexampleTwoRadialExtension_hessian_coercive
         (fderiv ℝ G (p : ℝ³) (p : ℝ³)) 0 := by
       have harg : HasDerivAt (fun t : ℝ ↦ (p : ℝ³) + t • (p : ℝ³))
           (p : ℝ³) 0 := by
-        simpa only [Pi.add_apply, id_eq, zero_add, one_smul] using
-          (hasDerivAt_const (x := (0 : ℝ)) (p : ℝ³)).add
-            ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const (p : ℝ³))
+        simpa only [id_eq, zero_add, one_smul] using
+          ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const (p : ℝ³)).const_add (p : ℝ³)
       simpa [Function.comp_def] using
         hpG.hasFDerivAt.comp_hasDerivAt_of_eq (x := (0 : ℝ)) harg (by simp)
     have heq : (fun t : ℝ ↦ G ((p : ℝ³) + t • (p : ℝ³))) =ᶠ[nhds 0]
@@ -8611,7 +8803,7 @@ private theorem counterexampleTwoRadialExtension_hessian_coercive
     rw [inner_sub_left, real_inner_smul_left, real_inner_self_eq_norm_sq,
       norm_eq_of_mem_sphere p]
     ring
-  rw [← range_mfderiv_coe_sphere (n := 2) p] at hτ
+  rw [← range_mvfderiv_subtypeVal (n := 2) p] at hτ
   obtain ⟨v, hv⟩ := hτ
   let dn : TangentSpace (𝓡 2) p →L[ℝ] ℝ³ :=
     sphereAmbientMfderiv (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p
@@ -8622,7 +8814,8 @@ private theorem counterexampleTwoRadialExtension_hessian_coercive
   rw [mfderiv_eq_fderiv] at hchain
   change dF v = fderiv ℝ G (p : ℝ³) (dn v) at hchain
   have hv' : dn v = τ := by
-    simpa only [dn, sphereAmbientMfderiv] using hv
+    change dn v = τ at hv
+    exact hv
   have hddecomp : d = inner ℝ d (p : ℝ³) • (p : ℝ³) + τ := by
     dsimp only [τ]
     module
@@ -8720,7 +8913,7 @@ private theorem counterexampleTwoHomogeneousGradient_range_eq_of_coercive
   change dF.range = dn.range
   have hdnInjective : Function.Injective dn := by
     dsimp only [dn, n, sphereAmbientMfderiv]
-    exact mfderiv_coe_sphere_injective p
+    exact injective_mvfderiv_subtypeVal_sphere p
   have hdFInjective : Function.Injective dF := by
     apply continuousLinearMap_injective_of_coercive dn dF hdnInjective
       (c := 7000000000) (by norm_num)
@@ -8729,10 +8922,11 @@ private theorem counterexampleTwoHomogeneousGradient_range_eq_of_coercive
   have hdF_le_dn : dF.range ≤ dn.range := by
     rw [show dn.range = (ℝ ∙ (p : ℝ³))ᗮ by
       dsimp only [dn, n, sphereAmbientMfderiv]
-      exact range_mfderiv_coe_sphere p]
+      exact range_mvfderiv_subtypeVal p]
     rintro _ ⟨v, rfl⟩
     rw [Submodule.mem_orthogonal_singleton_iff_inner_right]
-    simpa only [dF, F] using counterexampleTwoHomogeneousGradient_normal p v
+    change inner ℝ (p : ℝ³) (sphereAmbientMfderiv F p v) = 0
+    exact counterexampleTwoHomogeneousGradient_normal p v
   apply Submodule.eq_of_le_of_finrank_eq hdF_le_dn
   calc
     Module.finrank ℝ dF.range = Module.finrank ℝ (TangentSpace (𝓡 2) p) :=
@@ -8758,9 +8952,14 @@ private theorem counterexampleTwoHomogeneousGradient_sphereNormal_of_coercive
   funext p
   apply sphereNormal_eq_radial_of_coercive F p 7000000000 (by norm_num)
   · intro v
-    simpa only [F] using counterexampleTwoHomogeneousGradient_normal p v
+    change inner ℝ (p : ℝ³) (sphereAmbientMfderiv F p v) = 0
+    exact counterexampleTwoHomogeneousGradient_normal p v
   · intro v
-    simpa only [F] using hCoercive p v
+    change 7000000000 * ‖sphereAmbientMfderiv
+        (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p v‖ ^ 2 ≤
+      inner ℝ (sphereAmbientMfderiv F p v)
+        (sphereAmbientMfderiv (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p v)
+    exact hCoercive p v
 
 /-- The south pole is an umbilic for the canonical cross-product normal. -/
 private theorem counterexampleTwoHomogeneousGradient_umbilic_south_of_coercive
@@ -8875,8 +9074,9 @@ private theorem counterexampleTwoRadialExtension_strictConvexOn_chord
   have hGsmooth : ContDiffOn ℝ ∞ G {0}ᶜ := by
     have hDf : ContDiffOn ℝ ∞ (fderiv ℝ H) {0}ᶜ :=
       hHsmooth.fderiv_of_isOpen isOpen_compl_singleton (by simp)
-    simpa only [G, gradient] using
-      (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
+    change ContDiffOn ℝ ∞ (gradient H) {0}ᶜ
+    rw [show gradient H = (InnerProductSpace.toDual ℝ ℝ³).symm ∘ fderiv ℝ H by rfl]
+    exact (InnerProductSpace.toDual ℝ ℝ³).symm.contDiff.comp_contDiffOn hDf
   apply strictConvexOn_of_deriv2_pos' (convex_Icc 0 1)
   · intro t ht
     have hlineCont : ContinuousAt line t := by fun_prop
@@ -8975,9 +9175,8 @@ private theorem counterexampleTwoRadialExtension_strictConvexOn_chord
     have hsecond : (deriv^[2] f) t = inner ℝ (fderiv ℝ G x d) d := by
       have hlineDeriv : HasDerivAt line d t := by
         dsimp only [line]
-        simpa only [Pi.add_apply, id_eq, zero_add, one_smul] using
-          (hasDerivAt_const (x := t) (p : ℝ³)).add
-            ((hasDerivAt_id (𝕜 := ℝ) t).smul_const d)
+        simpa only [id_eq, zero_add, one_smul] using
+          ((hasDerivAt_id (𝕜 := ℝ) t).smul_const d).const_add (p : ℝ³)
       have hxH : DifferentiableAt ℝ H x :=
         (hHsmooth x hx).differentiableWithinAt (by simp) |>.differentiableAt
           (isOpen_compl_singleton.mem_nhds hx)
@@ -8993,14 +9192,13 @@ private theorem counterexampleTwoRadialExtension_strictConvexOn_chord
             (isOpen_compl_singleton.mem_nhds hy)
         have hyline : HasDerivAt line d y := by
           dsimp only [line]
-          simpa only [Pi.add_apply, id_eq, zero_add, one_smul] using
-            (hasDerivAt_const (x := y) (p : ℝ³)).add
-              ((hasDerivAt_id (𝕜 := ℝ) y).smul_const d)
+          simpa only [id_eq, zero_add, one_smul] using
+            ((hasDerivAt_id (𝕜 := ℝ) y).smul_const d).const_add (p : ℝ³)
         rw [(by simpa [Function.comp_def] using
           hyH.hasFDerivAt.comp_hasDerivAt_of_eq (x := y) hyline rfl :
             HasDerivAt f (fderiv ℝ H (line y) d) y).deriv]
         dsimp only [G]
-        rw [inner_gradient_left hyH]
+        rw [inner_gradient_left]
       change deriv (deriv f) t = inner ℝ (fderiv ℝ G x d) d
       rw [hfirst.deriv_eq]
       have hGline : HasDerivAt (fun y ↦ G (line y)) (fderiv ℝ G x d) t := by
@@ -9043,9 +9241,9 @@ private theorem strictCross_of_strictConvex_chords
         (fderiv ℝ (SphereSupport.radialExtension h) (p : ℝ³)
           ((q : ℝ³) - (p : ℝ³))) 0 := by
       have harg : HasDerivAt line ((q : ℝ³) - (p : ℝ³)) 0 := by
-        simpa only [line, Pi.add_apply, id_eq, zero_add, one_smul] using
-          (hasDerivAt_const (x := (0 : ℝ)) (p : ℝ³)).add
-            ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const ((q : ℝ³) - (p : ℝ³)))
+        simpa only [line, id_eq, zero_add, one_smul] using
+          ((hasDerivAt_id (𝕜 := ℝ) 0).smul_const ((q : ℝ³) - (p : ℝ³))).const_add
+            (p : ℝ³)
       simpa [f, Function.comp_def] using
         (hHdiff p).hasFDerivAt.comp_hasDerivAt_of_eq (x := (0 : ℝ)) harg (by simp [line])
     have hslope := (hchord p q hpq hantipodal).deriv_lt_slope
@@ -9054,7 +9252,7 @@ private theorem strictCross_of_strictConvex_chords
     have hslope' : fderiv ℝ (SphereSupport.radialExtension h) (p : ℝ³)
         ((q : ℝ³) - (p : ℝ³)) < h q - h p := by
       simpa [f, line, slope] using hslope
-    rw [← inner_gradient_left (hHdiff p)] at hslope'
+    rw [← inner_gradient_left] at hslope'
     change inner ℝ
       (SphereSupport.homogeneousGradient (SphereSupport.radialExtension h) p)
         ((q : ℝ³) - (p : ℝ³)) < h q - h p at hslope'
@@ -9140,7 +9338,7 @@ private theorem counterexampleTwoSupport_geometry_of_certificates
   have hHdiff : ∀ p : sphere (0 : ℝ³) 1, DifferentiableAt ℝ
       (SphereSupport.radialExtension counterexampleTwoSphereExtension) (p : ℝ³) :=
     counterexampleTwoRadialExtension_differentiableAt
-  have hFsmooth : ContMDiff (𝓡 2) 𝓘(ℝ, ℝ³) ∞ F := by
+  have hFsmooth : ContMDiff (𝓡 2) (𝓡 3) ∞ F := by
     exact counterexampleTwoHomogeneousGradient_contMDiff
   change ∀ p v, 7000000000 *
       ‖sphereAmbientMfderiv (fun q : sphere (0 : ℝ³) 1 ↦ (q : ℝ³)) p v‖ ^ 2 ≤
@@ -9149,7 +9347,7 @@ private theorem counterexampleTwoSupport_geometry_of_certificates
   have hFinjective : ∀ p : sphere (0 : ℝ³) 1, Function.Injective
       (sphereAmbientMfderiv F p) := fun p ↦
     continuousLinearMap_injective_of_coercive _ _
-      (mfderiv_coe_sphere_injective p) (by norm_num) (hCoercive p)
+      (injective_mvfderiv_subtypeVal_sphere p) (by norm_num) (hCoercive p)
   change ∀ (p q : sphere (0 : ℝ³) 1), p ≠ q →
     inner ℝ (F p) (q : ℝ³) < counterexampleTwoSphereExtension q at hstrict
   change EuclideanHypersurface.IsUmbilic
